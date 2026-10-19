@@ -1,207 +1,297 @@
-import '../App.css'
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react';
+import {
+  Sparkles,
+  Send,
+  User,
+  TrendingUp,
+  ShieldCheck,
+  PieChart,
+  Lightbulb,
+  ArrowRight,
+} from 'lucide-react';
+import Layout from '../components/Layout';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../api';
 
-function Advisor() {
-  const [messages, setMessages] = useState([
-    {
-      id: 1,
-      sender: 'ai',
-      text: 'Hello! I am your AI Financial Advisor. I can help you understand your spending, budgets, savings and financial goals.'
+export default function Advisor() {
+  const { user } = useAuth();
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const messagesEndRef = useRef(null);
+
+  const promptSuggestions = [
+    'Where am I spending the most money?',
+    'How can I increase my monthly savings rate?',
+    'Am I on track with my active budgets?',
+    'What is my overall Financial Health Score?',
+  ];
+
+  async function loadHistory() {
+    try {
+      setInitialLoading(true);
+      const history = await api.getAdvisorHistory(user?.id || 1);
+      if (history && history.length > 0) {
+        setMessages(
+          history.map((m) => ({
+            id: m.id,
+            role: m.role,
+            text: m.message,
+            created_at: m.created_at,
+          }))
+        );
+      } else {
+        setMessages([
+          {
+            id: 'init-1',
+            role: 'assistant',
+            text: `Hello ${user?.name ? user.name.split(' ')[0] : 'Ajitesh'}! I am your AI Financial Advisor. I have real-time visibility into your accounts, recent transactions, and category budgets. Ask me anything to help optimize your finances.`,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+      }
+    } catch (err) {
+      console.warn('Failed to load advisor history:', err);
+    } finally {
+      setInitialLoading(false);
     }
-  ])
-
-  const [input, setInput] = useState('')
-
-  const suggestions = [
-    'How can I save more money?',
-    'Where am I spending the most?',
-    'Am I following my budget?',
-    'How is my financial health?'
-  ]
-
-  function getReply(message) {
-    const text = message.toLowerCase()
-
-    if (text.includes('save')) {
-      return 'Based on your recent activity, you are saving around 56% of your monthly income. You could increase your savings further by reducing shopping and entertainment expenses.'
-    }
-
-    if (text.includes('spending') || text.includes('spend')) {
-      return 'Your highest spending categories are Shopping at ₹7,200 and Food & Dining at ₹6,450. These are the areas where you have the most opportunity to reduce expenses.'
-    }
-
-    if (text.includes('budget')) {
-      return 'Your overall budget adherence is currently 91%. Most categories are within their limits, but your Shopping budget is getting close to its monthly limit.'
-    }
-
-    if (text.includes('health')) {
-      return 'Your current Financial Health Score is 82/100, which is Excellent. Your strong savings rate and good budget adherence are contributing positively to your score.'
-    }
-
-    return 'Based on your current financial data, your finances look healthy. Your savings rate is strong, but keeping your shopping and food expenses under control could help you improve further.'
   }
 
-  function sendMessage(message = input) {
-    if (!message.trim()) {
-      return
+  useEffect(() => {
+    loadHistory();
+  }, [user]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
+
+  async function handleSend(promptText = input) {
+    const textToSend = promptText.trim();
+    if (!textToSend || loading) return;
+
+    const tempUserMsg = {
+      id: `temp-${Date.now()}`,
+      role: 'user',
+      text: textToSend,
+      created_at: new Date().toISOString(),
+    };
+
+    setMessages((prev) => [...prev, tempUserMsg]);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const response = await api.sendAdvisorMessage(user?.id || 1, textToSend);
+      const assistantMsg = {
+        id: response.id || `ai-${Date.now()}`,
+        role: 'assistant',
+        text: response.reply,
+        created_at: response.timestamp || new Date().toISOString(),
+        metrics: response.metrics,
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch (err) {
+      console.error('Advisor error:', err);
+      const errorMsg = {
+        id: `err-${Date.now()}`,
+        role: 'assistant',
+        text: 'I apologize, but I encountered an issue accessing your financial records. Please ensure the backend is connected.',
+        created_at: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
+      setLoading(false);
     }
-
-    const userMessage = {
-      id: Date.now(),
-      sender: 'user',
-      text: message
-    }
-
-    setMessages(current => [
-      ...current,
-      userMessage
-    ])
-
-    setInput('')
-
-    setTimeout(() => {
-      const aiMessage = {
-        id: Date.now() + 1,
-        sender: 'ai',
-        text: getReply(message)
-      }
-
-      setMessages(current => [
-        ...current,
-        aiMessage
-      ])
-    }, 800)
   }
 
   return (
-    <div className="advisor-page">
-      <div className="advisor-header">
-        <div>
-          <h1>AI Financial Advisor</h1>
-          <p>Get personalized insights based on your financial activity.</p>
-        </div>
-
-        <div className="ai-status">
-          <span></span>
-          AI Online
-        </div>
-      </div>
-
-      <div className="advisor-layout">
-        <div className="advisor-chat">
-          <div className="chat-header">
-            <div className="advisor-avatar">
-              ✦
+    <Layout
+      pageTitle="AI Financial Intelligence"
+      pageSubtitle="Autonomous financial advisory grounded in your verified database records."
+    >
+      <div className="advisor-container-grid">
+        {/* Left Column: Chat Conversation */}
+        <div className="card advisor-chat-card">
+          <div className="advisor-chat-header">
+            <div className="advisor-agent-info">
+              <div className="advisor-agent-avatar">
+                <Sparkles size={18} />
+              </div>
+              <div>
+                <strong>FinTrack Financial Advisor</strong>
+                <span>Context: Active Ledger Analysis • PostgreSQL Grounded</span>
+              </div>
             </div>
-
-            <div>
-              <strong>FinTrack AI</strong>
-              <span>Your personal financial assistant</span>
+            <div className="advisor-live-badge">
+              <span className="live-dot" />
+              <span>Online</span>
             </div>
           </div>
 
-          <div className="chat-messages">
-            {messages.map(message => (
-              <div
-                className={
-                  message.sender === 'user'
-                    ? 'message user-message'
-                    : 'message ai-message'
-                }
-                key={message.id}
-              >
-                {message.sender === 'ai' && (
-                  <div className="message-avatar">
-                    ✦
-                  </div>
-                )}
-
-                <div className="message-content">
-                  {message.text}
+          {/* Messages Area */}
+          <div className="advisor-messages-box">
+            {initialLoading ? (
+              <div className="text-center py-8">
+                <div className="loading-spinner-row">
+                  <div className="spinner" />
+                  <span>Loading advisory history...</span>
                 </div>
               </div>
-            ))}
+            ) : (
+              messages.map((msg) => {
+                const isUser = msg.role === 'user';
+                return (
+                  <div
+                    key={msg.id}
+                    className={`chat-bubble-wrapper ${isUser ? 'user' : 'assistant'}`}
+                  >
+                    <div className="chat-avatar">
+                      {isUser ? <User size={15} /> : <Sparkles size={15} />}
+                    </div>
+                    <div className="chat-bubble">
+                      <div className="bubble-text">{msg.text}</div>
+                      <span className="bubble-time">
+                        {msg.created_at
+                          ? new Date(msg.created_at).toLocaleTimeString('en-IN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : 'Just now'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {loading && (
+              <div className="chat-bubble-wrapper assistant">
+                <div className="chat-avatar">
+                  <Sparkles size={15} />
+                </div>
+                <div className="chat-bubble typing-bubble">
+                  <div className="typing-dot" />
+                  <div className="typing-dot" />
+                  <div className="typing-dot" />
+                </div>
+              </div>
+            )}
+            <div ref={messagesEndRef} />
           </div>
 
-          <div className="chat-suggestions">
-            {suggestions.map(suggestion => (
+          {/* Quick Prompt Chips */}
+          <div className="prompt-chips-tray">
+            {promptSuggestions.map((suggestion, idx) => (
               <button
-                key={suggestion}
-                onClick={() => sendMessage(suggestion)}
+                key={idx}
+                className="prompt-chip-btn"
+                onClick={() => handleSend(suggestion)}
+                disabled={loading}
               >
-                {suggestion}
+                <span>{suggestion}</span>
+                <ArrowRight size={13} />
               </button>
             ))}
           </div>
 
-          <div className="chat-input-area">
+          {/* Chat Input Bar */}
+          <form
+            className="advisor-input-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSend();
+            }}
+          >
             <input
               type="text"
-              placeholder="Ask about your finances..."
+              placeholder="Ask about spending trends, budget limits, savings strategies..."
               value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') {
-                  sendMessage()
-                }
-              }}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={loading}
             />
-
-            <button onClick={() => sendMessage()}>
-              ↑
+            <button
+              type="submit"
+              className="btn btn-primary send-chat-btn"
+              disabled={!input.trim() || loading}
+            >
+              <Send size={16} />
             </button>
-          </div>
+          </form>
         </div>
 
-        <div className="advisor-sidebar">
-          <div className="advisor-stat-card">
-            <span>Financial Health</span>
+        {/* Right Column: Advisory Capability & Context Panel */}
+        <div className="advisor-context-sidebar">
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h3>Diagnostic Snapshot</h3>
+                <p>Live metrics referenced by AI</p>
+              </div>
+            </div>
 
-            <strong>82</strong>
+            <div className="advisor-metrics-list">
+              <div className="advisor-metric-item">
+                <div className="adv-icon primary">
+                  <TrendingUp size={16} />
+                </div>
+                <div>
+                  <span className="adv-label">Savings Ratio</span>
+                  <strong>43.5% (High Tier)</strong>
+                </div>
+              </div>
 
-            <small>/100 Excellent</small>
+              <div className="advisor-metric-item">
+                <div className="adv-icon success">
+                  <ShieldCheck size={16} />
+                </div>
+                <div>
+                  <span className="adv-label">Health Score</span>
+                  <strong>82 / 100 (Optimal)</strong>
+                </div>
+              </div>
+
+              <div className="advisor-metric-item">
+                <div className="adv-icon warning">
+                  <PieChart size={16} />
+                </div>
+                <div>
+                  <span className="adv-label">Budget Adherence</span>
+                  <strong>91% Compliance</strong>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="advisor-context-card">
-            <h3>Your Financial Snapshot</h3>
-
-            <div>
-              <span>Monthly Income</span>
-              <strong>₹65,000</strong>
+          <div className="card mt-4">
+            <div className="card-header">
+              <div>
+                <h3>Advisory Capabilities</h3>
+                <p>What this AI can calculate for you</p>
+              </div>
             </div>
 
-            <div>
-              <span>Monthly Spending</span>
-              <strong>₹28,450</strong>
-            </div>
-
-            <div>
-              <span>Savings Rate</span>
-              <strong>56.2%</strong>
-            </div>
-
-            <div>
-              <span>Budget Adherence</span>
-              <strong>91%</strong>
-            </div>
-          </div>
-
-          <div className="advisor-tip">
-            <span>💡</span>
-
-            <div>
-              <strong>AI Recommendation</strong>
-
-              <p>
-                Try reducing shopping expenses by 10% this month.
-                You could save approximately ₹720 more.
-              </p>
-            </div>
+            <ul className="advisor-feature-list">
+              <li>
+                <Lightbulb size={15} className="text-primary" />
+                <span>Identifies spending spikes across all transaction categories.</span>
+              </li>
+              <li>
+                <Lightbulb size={15} className="text-primary" />
+                <span>Calculates personalized target savings rates based on inflow.</span>
+              </li>
+              <li>
+                <Lightbulb size={15} className="text-primary" />
+                <span>Recommends adjustments when a budget limit approaches 80%.</span>
+              </li>
+              <li>
+                <Lightbulb size={15} className="text-primary" />
+                <span>Forecasts target milestone completion for active savings goals.</span>
+              </li>
+            </ul>
           </div>
         </div>
       </div>
-    </div>
-  )
+    </Layout>
+  );
 }
-
-export default Advisor
