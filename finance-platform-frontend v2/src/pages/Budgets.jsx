@@ -1,39 +1,40 @@
 import '../App.css'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { apiRequest } from '../api'
+
+function monthStart() {
+  const date = new Date()
+  date.setDate(1)
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 10)
+}
+
+function currentMonthLabel() {
+  return new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+}
 
 function Budgets() {
-  const [budgets, setBudgets] = useState([
-    {
-      id: 1,
-      category: 'Food & Dining',
-      limit: 10000,
-      spent: 6450
-    },
-    {
-      id: 2,
-      category: 'Shopping',
-      limit: 10000,
-      spent: 7200
-    },
-    {
-      id: 3,
-      category: 'Transport',
-      limit: 5000,
-      spent: 2100
-    },
-    {
-      id: 4,
-      category: 'Entertainment',
-      limit: 5000,
-      spent: 1800
-    },
-    {
-      id: 5,
-      category: 'Bills',
-      limit: 8000,
-      spent: 6200
+  const navigate = useNavigate()
+  const [budgets, setBudgets] = useState([])
+  const [transactions, setTransactions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!localStorage.getItem('token')) {
+      navigate('/login', { replace: true })
+      return
     }
-  ])
+
+    Promise.all([apiRequest('/budgets'), apiRequest('/transactions')])
+      .then(([storedBudgets, storedTransactions]) => {
+        setBudgets(storedBudgets)
+        setTransactions(storedTransactions)
+      })
+      .catch(requestError => setError(requestError.message))
+      .finally(() => setLoading(false))
+  }, [navigate])
 
   const [showForm, setShowForm] = useState(false)
 
@@ -42,60 +43,68 @@ function Budgets() {
     limit: ''
   })
 
+  function getSpent(budget) {
+    const now = new Date()
+    return transactions
+      .filter(transaction => {
+        const date = new Date(`${String(transaction.transaction_date).slice(0, 10)}T00:00:00`)
+        const sameCategory = budget.category_id
+          ? transaction.category_id === budget.category_id
+          : transaction.categories?.name === budget.categories?.name
+        return sameCategory && date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && Number(transaction.amount) < 0
+      })
+      .reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount)), 0)
+  }
+
   const totalBudget = budgets.reduce(
-    (sum, budget) => sum + budget.limit,
+    (sum, budget) => sum + Number(budget.amount_limit),
     0
   )
 
   const totalSpent = budgets.reduce(
-    (sum, budget) => sum + budget.spent,
+    (sum, budget) => sum + getSpent(budget),
     0
   )
 
   const remaining = totalBudget - totalSpent
 
-  const overallPercentage = Math.round(
-    (totalSpent / totalBudget) * 100
-  )
+  const overallPercentage = totalBudget ? Math.round((totalSpent / totalBudget) * 100) : 0
 
-  function addBudget(e) {
+  async function addBudget(e) {
   e.preventDefault()
-
-  if (!newBudget.category || !newBudget.amount) {
-    alert('Please fill all fields')
-    return
-  }
-
-  if (Number(newBudget.amount) <= 0) {
-    alert('Budget amount must be greater than 0')
-    return
-  }
+  setError('')
 
     if (!newBudget.limit) {
+      setError('Enter a monthly limit.')
       return
     }
 
-    const budget = {
-      id: Date.now(),
-      category: newBudget.category,
-      limit: Number(newBudget.limit),
-      spent: 0
+    try {
+      const budget = await apiRequest('/budgets', {
+        method: 'POST',
+        body: JSON.stringify({
+          category_name: newBudget.category,
+          amount_limit: Number(newBudget.limit),
+          period: 'monthly',
+          start_date: monthStart(),
+        }),
+      })
+      setBudgets(current => [...current, budget])
+      setNewBudget({ category: 'Food & Dining', limit: '' })
+      setShowForm(false)
+    } catch (requestError) {
+      setError(requestError.message)
     }
-
-    setBudgets([...budgets, budget])
-
-    setNewBudget({
-      category: 'Food & Dining',
-      limit: ''
-    })
-
-    setShowForm(false)
   }
 
-  function deleteBudget(id) {
-    setBudgets(
-      budgets.filter(budget => budget.id !== id)
-    )
+  async function deleteBudget(id) {
+    setError('')
+    try {
+      await apiRequest(`/budgets/${id}`, { method: 'DELETE' })
+      setBudgets(current => current.filter(budget => budget.id !== id))
+    } catch (requestError) {
+      setError(requestError.message)
+    }
   }
 
   return (
@@ -103,7 +112,7 @@ function Budgets() {
       <div className="page-header">
         <div>
           <h1>Budgets</h1>
-          <p>Manage your spending limits for September 2026.</p>
+          <p>Manage your spending limits for {currentMonthLabel()}.</p>
         </div>
 
         <button
@@ -141,6 +150,8 @@ function Budgets() {
           <strong>{overallPercentage}%</strong>
         </div>
       </div>
+
+      {error && <p role="alert">{error}</p>}
 
       {showForm && (
         <form className="budget-form" onSubmit={addBudget}>
@@ -206,7 +217,7 @@ function Budgets() {
         <div className="budget-overview-header">
           <div>
             <h3>Monthly Budget Overview</h3>
-            <p>September 2026</p>
+            <p>{currentMonthLabel()}</p>
           </div>
 
           <strong>{overallPercentage}% used</strong>
@@ -233,9 +244,9 @@ function Budgets() {
 
       <div className="budget-grid">
         {budgets.map(budget => {
-          const percentage = Math.round(
-            (budget.spent / budget.limit) * 100
-          )
+          const spent = getSpent(budget)
+          const limit = Number(budget.amount_limit)
+          const percentage = limit ? Math.round((spent / limit) * 100) : 0
 
           const isOverBudget = percentage >= 100
           const isWarning = percentage >= 80 && percentage < 100
@@ -244,7 +255,7 @@ function Budgets() {
             <div className="budget-box" key={budget.id}>
               <div className="budget-box-header">
                 <div>
-                  <h3>{budget.category}</h3>
+                  <h3>{budget.categories?.name || 'Uncategorized'}</h3>
                   <span>Monthly budget</span>
                 </div>
 
@@ -257,12 +268,10 @@ function Budgets() {
               </div>
 
               <div className="budget-amounts">
-                <strong>
-                  ₹{budget.spent.toLocaleString('en-IN')}
-                </strong>
+                <strong>₹{spent.toLocaleString('en-IN')}</strong>
 
                 <span>
-                  of ₹{budget.limit.toLocaleString('en-IN')}
+                  of ₹{limit.toLocaleString('en-IN')}
                 </span>
               </div>
 
@@ -303,6 +312,8 @@ function Budgets() {
             </div>
           )
         })}
+        {!loading && budgets.length === 0 && <p>No budgets recorded for this account.</p>}
+        {loading && <p>Loading budgets...</p>}
       </div>
     </div>
   )

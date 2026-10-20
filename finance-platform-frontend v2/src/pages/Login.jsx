@@ -1,22 +1,39 @@
 import '../App.css'
 import { Link, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
+import { apiRequest } from '../api'
 
 function Login() {
   const navigate = useNavigate()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  function handleLogin(e) {
+  async function handleLogin(e) {
     e.preventDefault()
+    setError('')
 
     if (email === '' || password === '') {
-      alert('Please enter email and password')
+      setError('Please enter email and password')
       return
     }
 
-    navigate('/dashboard')
+    setLoading(true)
+    try {
+      const result = await apiRequest('/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      })
+      localStorage.setItem('token', result.token)
+      localStorage.setItem('user', JSON.stringify(result.user))
+      navigate('/dashboard')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -58,8 +75,10 @@ function Login() {
             />
           </div>
 
-          <button type="submit" className="auth-btn">
-            Login
+          {error && <p role="alert">{error}</p>}
+
+          <button type="submit" className="auth-btn" disabled={loading}>
+            {loading ? 'Logging in...' : 'Login'}
           </button>
 
         </form>
