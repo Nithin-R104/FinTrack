@@ -374,3 +374,4 @@ app.delete('/api/savings-goals/:id', async (req, res) => {
 app.listen(process.env.PORT || 5000, () => {
   console.log(`Server running on http://localhost:${process.env.PORT || 5000}`);
 });
+
