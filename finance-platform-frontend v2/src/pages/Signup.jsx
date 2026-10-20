@@ -1,10 +1,11 @@
 import '../App.css'
 import { Link, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
-import { apiRequest } from '../api'
+import { useAuth } from '../context/AuthContext'
 
 function Signup() {
   const navigate = useNavigate()
+  const { signup } = useAuth()
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -29,13 +30,10 @@ function Signup() {
 
     setLoading(true)
     try {
-      await apiRequest('/users', {
-        method: 'POST',
-        body: JSON.stringify({ name, email, password_hash: password }),
-      })
-      navigate('/login')
+      await signup(name, email, password)
+      navigate('/dashboard')
     } catch (requestError) {
-      setError(requestError.message)
+      setError(requestError.message || 'Failed to create account')
     } finally {
       setLoading(false)
     }
@@ -43,7 +41,7 @@ function Signup() {
 
   return (
     <div className="auth-page">
-      <div className="auth-card">
+      <div className="auth-card" style={{ maxWidth: '440px' }}>
 
         <div className="auth-logo">
           <div className="logo-icon">₹</div>
@@ -55,7 +53,7 @@ function Signup() {
 
         <div className="auth-header">
           <h1>Create Account</h1>
-          <p>Start managing your finances with FinTrack.</p>
+          <p>Start managing your personal finances.</p>
         </div>
 
         <form onSubmit={handleSignup}>
@@ -100,7 +98,7 @@ function Signup() {
             />
           </div>
 
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert" style={{ color: '#ef4444', fontSize: '13px', margin: '4px 0 12px' }}>{error}</p>}
 
           <button type="submit" className="auth-btn" disabled={loading}>
             {loading ? 'Creating account...' : 'Create Account'}
