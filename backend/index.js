@@ -2,6 +2,8 @@ const express = require('express');
 const cors = require('cors');
 const { randomBytes, scryptSync, timingSafeEqual } = require('crypto');
 const prisma = require('./db');
+const { getFinancialHealthScore, getUserFinancialContext } = require('./services/financialHealthService');
+const { checkAiStatus, chatWithAdvisor } = require('./services/aiService');
 
 const app = express();
 app.use(cors());
@@ -156,6 +158,13 @@ app.post('/api/login', async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Login failed' });
   }
+});
+
+// ===== LOGOUT =====
+app.post('/api/logout', requireUser, (req, res) => {
+  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (token) sessions.delete(token);
+  res.json({ message: 'Logout successful' });
 });
 
 // ===== ACCOUNTS =====
@@ -477,12 +486,139 @@ app.delete('/api/savings-goals/:id', requireUser, async (req, res) => {
   }
 });
 
-app.listen(process.env.PORT || 5000, () => {
-  console.log(`Server running on http://localhost:${process.env.PORT || 5000}`);
+// ===== AI & FINANCIAL HEALTH ENDPOINTS =====
+
+// Check local Phi-4-mini / Ollama status
+app.get('/api/ai/status', async (req, res) => {
+  try {
+    const status = await checkAiStatus();
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ available: false, error: err.message });
+  }
 });
 
-app.post('/api/logout', requireUser, (req, res) => {
-  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
-  sessions.delete(token);
-  res.json({ message: 'Logout successful' });
+// Get personalized financial health score & AI explanation
+app.get('/api/financial-health', requireUser, async (req, res) => {
+  try {
+    const forceRecalculate = req.query.refresh === 'true';
+    const result = await getFinancialHealthScore(req.userId, forceRecalculate);
+    res.json(result);
+  } catch (err) {
+    console.error('[Financial Health Error]:', err);
+    res.status(500).json({ error: 'Failed to calculate financial health score' });
+  }
+});
+
+// Explicitly trigger a health score recalculation
+app.post('/api/financial-health/recalculate', requireUser, async (req, res) => {
+  try {
+    const result = await getFinancialHealthScore(req.userId, true);
+    res.json(result);
+  } catch (err) {
+    console.error('[Financial Health Recalculate Error]:', err);
+    res.status(500).json({ error: 'Failed to recalculate financial health score' });
+  }
+});
+
+// Get conversation history for authenticated user
+app.get('/api/advisor/history', requireUser, async (req, res) => {
+  try {
+    const history = await prisma.advisor_conversations.findMany({
+      where: { user_id: req.userId },
+      orderBy: { created_at: 'asc' },
+      take: 60,
+    });
+    res.json(history);
+  } catch (err) {
+    console.error('[Advisor History Error]:', err);
+    res.status(500).json({ error: 'Failed to fetch advisor history' });
+  }
+});
+
+// Clear conversation history for authenticated user
+app.delete('/api/advisor/history', requireUser, async (req, res) => {
+  try {
+    await prisma.advisor_conversations.deleteMany({
+      where: { user_id: req.userId },
+    });
+    res.json({ message: 'Conversation history cleared' });
+  } catch (err) {
+    console.error('[Clear Advisor History Error]:', err);
+    res.status(500).json({ error: 'Failed to clear conversation history' });
+  }
+});
+
+// Send message to AI Financial Advisor (Phi-4-mini)
+app.post('/api/advisor/chat', requireUser, async (req, res) => {
+  try {
+    const { message } = req.body;
+    if (!message || typeof message !== 'string' || !message.trim()) {
+      return res.status(400).json({ error: 'Message is required' });
+    }
+
+    const cleanMessage = message.trim().slice(0, 1000);
+
+    // 1. Fetch current verified financial context for this authenticated user
+    const context = await getUserFinancialContext(req.userId);
+
+    // 2. Fetch recent conversation history
+    const pastConversations = await prisma.advisor_conversations.findMany({
+      where: { user_id: req.userId },
+      orderBy: { created_at: 'desc' },
+      take: 6,
+    });
+    const history = pastConversations.reverse().map(c => ({
+      role: c.role === 'user' ? 'user' : 'assistant',
+      content: c.message,
+    }));
+
+    // 3. Generate AI response using local Phi-4-mini
+    const aiResponse = await chatWithAdvisor({
+      message: cleanMessage,
+      context,
+      history,
+    });
+
+    // 4. Save to advisor_conversations
+    try {
+      await prisma.advisor_conversations.create({
+        data: {
+          users: { connect: { id: req.userId } },
+          role: 'user',
+          message: cleanMessage,
+        },
+      });
+      await prisma.advisor_conversations.create({
+        data: {
+          users: { connect: { id: req.userId } },
+          role: 'assistant',
+          message: aiResponse.reply,
+        },
+      });
+    } catch (saveErr) {
+      console.warn('[Advisor Conversation Save Warning]:', saveErr.message);
+    }
+
+    res.json({
+      reply: aiResponse.reply,
+      source: aiResponse.source,
+      warning: aiResponse.warning || null,
+      contextSnapshot: {
+        monthlyIncome: context.monthlyIncome,
+        monthlySpending: context.monthlySpending,
+        netFlow: context.netFlow,
+        savingsRate: context.savingsRate,
+        totalBalance: context.totalBalance,
+        topCategory: context.topCategories?.[0] || null,
+      },
+    });
+  } catch (err) {
+    console.error('[Advisor Chat Error]:', err);
+    res.status(500).json({ error: 'Failed to process advisor request' });
+  }
+});
+
+app.listen(process.env.PORT || 5000, () => {
+  console.log(`Server running on http://localhost:${process.env.PORT || 5000}`);
 });

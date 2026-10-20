@@ -27,6 +27,9 @@ function App() {
   const [showProfile, setShowProfile] = useState(false)
   const [user] = useState(readUser)
   const [transactions, setTransactions] = useState([])
+  const [healthData, setHealthData] = useState(null)
+  const [healthLoading, setHealthLoading] = useState(true)
+  const [recalculating, setRecalculating] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -36,10 +39,24 @@ function App() {
       return
     }
 
-    apiRequest('/transactions')
-      .then(setTransactions)
-      .catch(requestError => setError(requestError.message))
-      .finally(() => setLoading(false))
+    Promise.all([
+      apiRequest('/transactions').catch(err => {
+        setError(err.message)
+        return []
+      }),
+      apiRequest('/financial-health').catch(err => {
+        console.warn('Could not load health score:', err.message)
+        return null
+      }),
+    ])
+      .then(([storedTransactions, storedHealth]) => {
+        setTransactions(storedTransactions || [])
+        setHealthData(storedHealth)
+      })
+      .finally(() => {
+        setLoading(false)
+        setHealthLoading(false)
+      })
   }, [navigate, user])
 
   function handleLogout() {
@@ -47,6 +64,20 @@ function App() {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     navigate('/login')
+  }
+
+  function handleRecalculateHealth() {
+    setRecalculating(true)
+    apiRequest('/financial-health/recalculate', { method: 'POST' })
+      .then(updated => {
+        setHealthData(updated)
+      })
+      .catch(err => {
+        console.warn('Recalculate failed:', err)
+      })
+      .finally(() => {
+        setRecalculating(false)
+      })
   }
 
   const now = new Date()
@@ -82,97 +113,108 @@ function App() {
     .slice(0, 3)
   const firstName = user?.name?.trim().split(/\s+/)[0] || 'there'
 
+  const scoreValue = healthData ? healthData.score : null
+  const scoreBadgeClass = healthData?.isProvisional
+    ? 'provisional'
+    : scoreValue >= 80
+    ? 'excellent'
+    : scoreValue >= 65
+    ? 'good'
+    : scoreValue >= 50
+    ? 'fair'
+    : 'attention'
+
   return (
     <div className="app">
-        <aside className="sidebar">
-  <div className="logo">
-    <div className="logo-icon">₹</div>
-    <div>
-      <h2>FinTrack</h2>
-      <span>Personal Finance</span>
-    </div>
-  </div>
+      <aside className="sidebar">
+        <div className="logo">
+          <div className="logo-icon">₹</div>
+          <div>
+            <h2>FinTrack</h2>
+            <span>Personal Finance</span>
+          </div>
+        </div>
 
-  <nav>
-    <div className="nav-section">MENU</div>
+        <nav>
+          <div className="nav-section">MENU</div>
 
-    <Link
-  to="/dashboard"
-  className={location.pathname === '/dashboard' ? 'nav-item active' : 'nav-item'}
->
-  <span>▦</span>
-  Dashboard
-</Link>
+          <Link
+            to="/dashboard"
+            className={location.pathname === '/dashboard' ? 'nav-item active' : 'nav-item'}
+          >
+            <span>▦</span>
+            Dashboard
+          </Link>
 
-    <Link
-  to="/transactions"
-  className={location.pathname === '/transactions' ? 'nav-item active' : 'nav-item'}
->
-      <span>↔</span>
-      Transactions
-    </Link>
+          <Link
+            to="/transactions"
+            className={location.pathname === '/transactions' ? 'nav-item active' : 'nav-item'}
+          >
+            <span>↔</span>
+            Transactions
+          </Link>
 
-    <Link
-  to="/budgets"
-  className={location.pathname === '/budgets' ? 'nav-item active' : 'nav-item'}
->
-      <span>◫</span>
-      Budgets
-    </Link>
+          <Link
+            to="/budgets"
+            className={location.pathname === '/budgets' ? 'nav-item active' : 'nav-item'}
+          >
+            <span>◫</span>
+            Budgets
+          </Link>
 
-    <Link
-  to="/savings-goals"
-  className={location.pathname === '/savings-goals' ? 'nav-item active' : 'nav-item'}
->
-      <span>◎</span>
-      Savings Goals
-    </Link>
+          <Link
+            to="/savings-goals"
+            className={location.pathname === '/savings-goals' ? 'nav-item active' : 'nav-item'}
+          >
+            <span>◎</span>
+            Savings Goals
+          </Link>
 
-    <Link
-  to="/upload"
-  className={location.pathname === '/upload' ? 'nav-item active' : 'nav-item'}
->
-      <span>↑</span>
-      Upload
-    </Link>
+          <Link
+            to="/upload"
+            className={location.pathname === '/upload' ? 'nav-item active' : 'nav-item'}
+          >
+            <span>↑</span>
+            Upload
+          </Link>
 
-    <Link
-  to="/reports"
-  className={location.pathname === '/reports' ? 'nav-item active' : 'nav-item'}
->
-      <span>▤</span>
-      Reports
-    </Link>
+          <Link
+            to="/reports"
+            className={location.pathname === '/reports' ? 'nav-item active' : 'nav-item'}
+          >
+            <span>▤</span>
+            Reports
+          </Link>
 
-    <div className="nav-section">AI TOOLS</div>
+          <div className="nav-section">AI TOOLS</div>
 
-    <Link
-  to="/advisor"
-  className={
-    location.pathname === '/advisor'
-      ? 'nav-item advisor active'
-      : 'nav-item advisor'
-  }
->
-      <span>✦</span>
-      AI Financial Advisor
-    </Link>
-  </nav>
+          <Link
+            to="/advisor"
+            className={
+              location.pathname === '/advisor'
+                ? 'nav-item advisor active'
+                : 'nav-item advisor'
+            }
+          >
+            <span>✦</span>
+            AI Financial Advisor
+          </Link>
+        </nav>
 
-  <div className="sidebar-bottom">
-  <div className="user-card">
-    <div className="avatar">{user?.name?.charAt(0).toUpperCase() || 'U'}</div>
-    <div>
-        <strong>{user?.name || 'Your account'}</strong>
-        <span>{user?.email || ''}</span>
-    </div>
-  </div>
+        <div className="sidebar-bottom">
+          <div className="user-card">
+            <div className="avatar">{user?.name?.charAt(0).toUpperCase() || 'U'}</div>
+            <div>
+              <strong>{user?.name || 'Your account'}</strong>
+              <span>{user?.email || ''}</span>
+            </div>
+          </div>
 
-  <button className="logout-btn" onClick={handleLogout}>
-    ↪ Logout
-  </button>
-</div>
-</aside>
+          <button className="logout-btn" onClick={handleLogout}>
+            ↪ Logout
+          </button>
+        </div>
+      </aside>
 
       <main className="main">
         <header className="topbar">
@@ -182,44 +224,42 @@ function App() {
           </div>
 
           <div className="top-actions">
+            <div className="top-action-wrapper">
+              <button
+                className="notification"
+                onClick={() => setShowNotifications(!showNotifications)}
+              >
+                🔔
+              </button>
 
-  <div className="top-action-wrapper">
-    <button
-      className="notification"
-      onClick={() => setShowNotifications(!showNotifications)}
-    >
-      🔔
-    </button>
+              {showNotifications && (
+                <div className="notification-popup">
+                  <strong>Notifications</strong>
+                  <p>{monthlyTransactions.length} transactions recorded in {monthLabel}.</p>
+                </div>
+              )}
+            </div>
 
-    {showNotifications && (
-      <div className="notification-popup">
-        <strong>Notifications</strong>
-        <p>{monthlyTransactions.length} transactions recorded in {monthLabel}.</p>
-      </div>
-    )}
-  </div>
+            <div className="top-action-wrapper">
+              <button
+                className="profile"
+                onClick={() => setShowProfile(!showProfile)}
+              >
+                {user?.name?.charAt(0).toUpperCase() || 'U'}
+              </button>
 
-  <div className="top-action-wrapper">
-    <button
-      className="profile"
-      onClick={() => setShowProfile(!showProfile)}
-    >
-      {user?.name?.charAt(0).toUpperCase() || 'U'}
-    </button>
+              {showProfile && (
+                <div className="profile-popup">
+                  <strong>{user?.name || 'Your account'}</strong>
+                  <span>{user?.email || ''}</span>
 
-    {showProfile && (
-      <div className="profile-popup">
-        <strong>{user?.name || 'Your account'}</strong>
-        <span>{user?.email || ''}</span>
-
-        <button onClick={handleLogout}>
-          ↪ Logout
-        </button>
-      </div>
-    )}
-  </div>
-
-</div>
+                  <button onClick={handleLogout}>
+                    ↪ Logout
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </header>
 
         <section className="stats">
@@ -252,11 +292,11 @@ function App() {
 
           <div className="stat-card health">
             <div className="stat-top">
-              <span>Transactions This Month</span>
+              <span>Health Score</span>
               <div className="stat-icon health-icon">★</div>
             </div>
-            <h2>{monthlyTransactions.length}</h2>
-            <p className="health-text">{loading ? 'Loading activity...' : 'Recorded transactions'}</p>
+            <h2>{healthLoading ? '...' : healthData ? `${healthData.score}/100` : '—'}</h2>
+            <p className="health-text">{healthLoading ? 'Calculating...' : healthData?.statusLabel || 'Available'}</p>
           </div>
         </section>
 
@@ -297,36 +337,152 @@ function App() {
             </div>
           </div>
 
+          {/* Adapted Financial Health Score Section */}
           <div className="card health-card">
-            <div className="card-header">
+            <div className="health-card-header">
               <div>
-                <h3>Monthly Cash Flow</h3>
-                <p>{monthLabel}</p>
+                <h3>
+                  <span style={{ color: '#635bff' }}>✦</span> Financial Health Score
+                </h3>
+                <p>{monthLabel} • AI-Powered by Phi-4-mini</p>
+              </div>
+              <div className="health-header-actions">
+                <button
+                  className="score-refresh-btn"
+                  onClick={handleRecalculateHealth}
+                  disabled={recalculating}
+                  title="Recalculate health score with Phi-4-mini"
+                >
+                  {recalculating ? '⟳ Analyzing...' : '⟳ Recalculate'}
+                </button>
               </div>
             </div>
 
-            <div className="score">
-              <div className="score-circle">
-                <strong>{formatCurrency(netFlow)}</strong>
-                <span>net</span>
+            {healthLoading ? (
+              <div style={{ padding: '35px 20px', textAlign: 'center', color: '#8a92a1' }}>
+                <p>✦ Local Phi-4-mini is evaluating your financial health...</p>
               </div>
-            </div>
+            ) : healthData ? (
+              <>
+                <div className="score-gauge-container">
+                  <div className="gauge-svg-wrap">
+                    <svg viewBox="0 0 120 120">
+                      <circle cx="60" cy="60" r="48" className="gauge-bg" />
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r="48"
+                        className={`gauge-progress ${scoreBadgeClass}`}
+                        strokeDasharray={301.6}
+                        strokeDashoffset={301.6 - (Math.min(100, Math.max(0, healthData.score)) / 100) * 301.6}
+                      />
+                    </svg>
+                    <div className="gauge-center-text">
+                      <span className="gauge-number">{healthData.score}</span>
+                      <span className="gauge-total">/100</span>
+                    </div>
+                  </div>
 
-            <div className="health-status">
-              <strong>{netFlow >= 0 ? 'Positive' : 'Negative'} net flow</strong>
-              <p>Calculated from income and expenses recorded for this month.</p>
-            </div>
+                  <div className="score-summary-meta">
+                    <span className={`health-status-badge ${scoreBadgeClass}`}>
+                      {healthData.statusLabel || (healthData.isProvisional ? 'Provisional' : 'Active')}
+                    </span>
 
-            <div className="health-details">
-              <div>
-                <span>Income</span>
-                <strong>{formatCurrency(totalIncome)}</strong>
+                    {healthData.scoreDelta !== null && healthData.scoreDelta !== undefined && (
+                      <span
+                        className={`score-delta-tag ${
+                          healthData.scoreDelta > 0
+                            ? 'positive'
+                            : healthData.scoreDelta < 0
+                            ? 'negative'
+                            : ''
+                        }`}
+                      >
+                        {healthData.scoreDelta > 0 ? `▲ +${healthData.scoreDelta} pts` : healthData.scoreDelta < 0 ? `▼ ${healthData.scoreDelta} pts` : '● Unchanged'} vs prior check
+                      </span>
+                    )}
+
+                    <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '4px' }}>
+                      Savings Rate:{' '}
+                      <strong>
+                        {healthData.metrics?.savingsRate !== null && healthData.metrics?.savingsRate !== undefined
+                          ? `${healthData.metrics.savingsRate.toFixed(1)}%`
+                          : '—'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {healthData.isProvisional && (
+                  <div className="health-provisional-banner">
+                    ⓘ Provisional: {healthData.provisionalReason || 'Limited transaction history recorded so far. Add transactions to enhance accuracy.'}
+                  </div>
+                )}
+
+                {healthData.insights?.summary && (
+                  <div className="ai-explanation-box">
+                    <span className="ai-box-badge">✦ AI Interpretation</span>
+                    <p className="ai-explanation-text">{healthData.insights.summary}</p>
+                  </div>
+                )}
+
+                <div className="health-insights-section">
+                  {healthData.insights?.positiveHabits?.length > 0 && (
+                    <div className="insight-group positive">
+                      <div className="insight-group-title positive">✓ Positive Financial Habits</div>
+                      <ul className="insight-list">
+                        {healthData.insights.positiveHabits.map((habit, idx) => (
+                          <li key={idx}>{habit}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {healthData.insights?.areasForImprovement?.length > 0 && (
+                    <div className="insight-group improvement">
+                      <div className="insight-group-title improvement">! Areas for Improvement</div>
+                      <ul className="insight-list">
+                        {healthData.insights.areasForImprovement.map((area, idx) => (
+                          <li key={idx}>{area}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {healthData.insights?.recommendations?.length > 0 && (
+                    <div className="insight-group recommendation">
+                      <div className="insight-group-title recommendation">→ Actionable Recommendations</div>
+                      <ul className="insight-list">
+                        {healthData.insights.recommendations.map((rec, idx) => (
+                          <li key={idx}>{rec}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+
+                <div className="health-details">
+                  <div>
+                    <span>Income</span>
+                    <strong>{formatCurrency(totalIncome)}</strong>
+                  </div>
+                  <div>
+                    <span>Expenses</span>
+                    <strong>{formatCurrency(monthlySpending)}</strong>
+                  </div>
+                  <div>
+                    <span>Net Flow</span>
+                    <strong style={{ color: netFlow >= 0 ? '#10b981' : '#ef4444' }}>
+                      {formatCurrency(netFlow)}
+                    </strong>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div style={{ padding: '25px', textAlign: 'center', color: '#8a92a1' }}>
+                <p>Unable to load financial health score at this time.</p>
               </div>
-              <div>
-                <span>Expenses</span>
-                <strong>{formatCurrency(monthlySpending)}</strong>
-              </div>
-            </div>
+            )}
           </div>
         </section>
 
@@ -338,8 +494,8 @@ function App() {
                 <p>Your latest financial activity</p>
               </div>
               <Link to="/transactions" className="view-btn">
-  View all →
-</Link>
+                View all →
+              </Link>
             </div>
 
             {transactions.slice(0, 3).map(transaction => {
