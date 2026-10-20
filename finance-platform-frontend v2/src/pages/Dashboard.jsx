@@ -1,16 +1,86 @@
 import '../App.css'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { apiRequest } from '../api'
+
+function readUser() {
+  try {
+    return JSON.parse(localStorage.getItem('user') || 'null')
+  } catch {
+    return null
+  }
+}
+
+function toLocalDate(value) {
+  const [year, month, day] = String(value).slice(0, 10).split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
+function formatCurrency(value) {
+  return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+}
 
 function App() {
   const navigate = useNavigate()
   const location = useLocation()
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
+  const [user] = useState(readUser)
+  const [transactions, setTransactions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!localStorage.getItem('token') || !user) {
+      navigate('/login', { replace: true })
+      return
+    }
+
+    apiRequest('/transactions')
+      .then(setTransactions)
+      .catch(requestError => setError(requestError.message))
+      .finally(() => setLoading(false))
+  }, [navigate, user])
 
   function handleLogout() {
+    apiRequest('/logout', { method: 'POST' }).catch(() => {})
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
     navigate('/login')
   }
+
+  const now = new Date()
+  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const monthLabel = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const monthlyTransactions = transactions.filter(transaction =>
+    String(transaction.transaction_date).startsWith(monthKey)
+  )
+  const totalIncome = monthlyTransactions
+    .filter(transaction => Number(transaction.amount) > 0)
+    .reduce((sum, transaction) => sum + Number(transaction.amount), 0)
+  const monthlySpending = monthlyTransactions
+    .filter(transaction => Number(transaction.amount) < 0)
+    .reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount)), 0)
+  const netFlow = totalIncome - monthlySpending
+  const monthlyMonths = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1)
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+    const spending = transactions
+      .filter(transaction => String(transaction.transaction_date).startsWith(key) && Number(transaction.amount) < 0)
+      .reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount)), 0)
+    return { key, label: date.toLocaleDateString('en-IN', { month: 'short' }), spending }
+  })
+  const chartMax = Math.max(1, ...monthlyMonths.map(month => month.spending))
+  const topCategories = Object.entries(monthlyTransactions
+    .filter(transaction => Number(transaction.amount) < 0)
+    .reduce((categories, transaction) => {
+      const name = transaction.categories?.name || 'Uncategorized'
+      categories[name] = (categories[name] || 0) + Math.abs(Number(transaction.amount))
+      return categories
+    }, {}))
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, 3)
+  const firstName = user?.name?.trim().split(/\s+/)[0] || 'there'
 
   return (
     <div className="app">
@@ -91,10 +161,10 @@ function App() {
 
   <div className="sidebar-bottom">
   <div className="user-card">
-    <div className="avatar">AM</div>
+    <div className="avatar">{user?.name?.charAt(0).toUpperCase() || 'U'}</div>
     <div>
-      <strong>Ajitesh Mohan</strong>
-      <span>Personal Account</span>
+        <strong>{user?.name || 'Your account'}</strong>
+        <span>{user?.email || ''}</span>
     </div>
   </div>
 
@@ -107,7 +177,7 @@ function App() {
       <main className="main">
         <header className="topbar">
           <div>
-            <h1>Good evening, Ajitesh 👋</h1>
+            <h1>Good evening, {firstName}</h1>
             <p>Here's your financial overview</p>
           </div>
 
@@ -124,8 +194,7 @@ function App() {
     {showNotifications && (
       <div className="notification-popup">
         <strong>Notifications</strong>
-        <p>You're within your monthly budget.</p>
-        <p>Your savings goal is progressing well.</p>
+        <p>{monthlyTransactions.length} transactions recorded in {monthLabel}.</p>
       </div>
     )}
   </div>
@@ -135,13 +204,13 @@ function App() {
       className="profile"
       onClick={() => setShowProfile(!showProfile)}
     >
-      AM
+      {user?.name?.charAt(0).toUpperCase() || 'U'}
     </button>
 
     {showProfile && (
       <div className="profile-popup">
-        <strong>Ajitesh Mohan</strong>
-        <span>Personal Account</span>
+        <strong>{user?.name || 'Your account'}</strong>
+        <span>{user?.email || ''}</span>
 
         <button onClick={handleLogout}>
           ↪ Logout
@@ -156,11 +225,11 @@ function App() {
         <section className="stats">
           <div className="stat-card">
             <div className="stat-top">
-              <span>Total Balance</span>
+              <span>Monthly Net Flow</span>
               <div className="stat-icon balance">₹</div>
             </div>
-            <h2>₹84,250</h2>
-            <p className="positive">↑ 8.4% <span>vs last month</span></p>
+            <h2>{formatCurrency(netFlow)}</h2>
+            <p>Income less spending in {monthLabel}</p>
           </div>
 
           <div className="stat-card">
@@ -168,8 +237,8 @@ function App() {
               <span>Monthly Income</span>
               <div className="stat-icon income">↗</div>
             </div>
-            <h2>₹65,000</h2>
-            <p className="positive">↑ 5.2% <span>vs last month</span></p>
+            <h2>{formatCurrency(totalIncome)}</h2>
+            <p>{monthLabel}</p>
           </div>
 
           <div className="stat-card">
@@ -177,17 +246,17 @@ function App() {
               <span>Monthly Spending</span>
               <div className="stat-icon spending">↘</div>
             </div>
-            <h2>₹28,450</h2>
-            <p className="negative">↓ 3.1% <span>vs last month</span></p>
+            <h2>{formatCurrency(monthlySpending)}</h2>
+            <p>{monthLabel}</p>
           </div>
 
           <div className="stat-card health">
             <div className="stat-top">
-              <span>Financial Health</span>
+              <span>Transactions This Month</span>
               <div className="stat-icon health-icon">★</div>
             </div>
-            <h2>82<span>/100</span></h2>
-            <p className="health-text">Excellent financial health</p>
+            <h2>{monthlyTransactions.length}</h2>
+            <p className="health-text">{loading ? 'Loading activity...' : 'Recorded transactions'}</p>
           </div>
         </section>
 
@@ -195,21 +264,18 @@ function App() {
           <div className="card spending-card">
             <div className="card-header">
               <div>
-                <h3>Spending Overview</h3>
-                <p>Your spending during this month</p>
+                <h3>Monthly Spending</h3>
+                <p>Expenses recorded over the last six months</p>
               </div>
-              <select>
-                <option>Last 6 months</option>
-                <option>This year</option>
-              </select>
+              <span>{formatCurrency(monthlySpending)} this month</span>
             </div>
 
             <div className="chart">
               <div className="y-labels">
-                <span>₹40k</span>
-                <span>₹30k</span>
-                <span>₹20k</span>
-                <span>₹10k</span>
+                <span>{formatCurrency(chartMax)}</span>
+                <span>{formatCurrency(chartMax * 0.75)}</span>
+                <span>{formatCurrency(chartMax * 0.5)}</span>
+                <span>{formatCurrency(chartMax * 0.25)}</span>
                 <span>₹0</span>
               </div>
 
@@ -220,12 +286,12 @@ function App() {
                 <div className="grid-line"></div>
 
                 <div className="bars">
-                  <div className="bar-group"><div className="bar" style={{height: '45%'}}></div><span>Apr</span></div>
-                  <div className="bar-group"><div className="bar" style={{height: '62%'}}></div><span>May</span></div>
-                  <div className="bar-group"><div className="bar" style={{height: '52%'}}></div><span>Jun</span></div>
-                  <div className="bar-group"><div className="bar" style={{height: '75%'}}></div><span>Jul</span></div>
-                  <div className="bar-group"><div className="bar" style={{height: '58%'}}></div><span>Aug</span></div>
-                  <div className="bar-group"><div className="bar current" style={{height: '48%'}}></div><span>Sep</span></div>
+                  {monthlyMonths.map(month => (
+                    <div className="bar-group" key={month.key}>
+                      <div className={`bar${month.key === monthKey ? ' current' : ''}`} style={{ height: `${(month.spending / chartMax) * 100}%` }}></div>
+                      <span>{month.label}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -234,31 +300,31 @@ function App() {
           <div className="card health-card">
             <div className="card-header">
               <div>
-                <h3>Financial Health</h3>
-                <p>Based on your recent activity</p>
+                <h3>Monthly Cash Flow</h3>
+                <p>{monthLabel}</p>
               </div>
             </div>
 
             <div className="score">
               <div className="score-circle">
-                <strong>82</strong>
-                <span>/100</span>
+                <strong>{formatCurrency(netFlow)}</strong>
+                <span>net</span>
               </div>
             </div>
 
             <div className="health-status">
-              <strong>Excellent</strong>
-              <p>You're doing great! Keep maintaining your savings habits.</p>
+              <strong>{netFlow >= 0 ? 'Positive' : 'Negative'} net flow</strong>
+              <p>Calculated from income and expenses recorded for this month.</p>
             </div>
 
             <div className="health-details">
               <div>
-                <span>Savings Rate</span>
-                <strong>43%</strong>
+                <span>Income</span>
+                <strong>{formatCurrency(totalIncome)}</strong>
               </div>
               <div>
-                <span>Budget Adherence</span>
-                <strong>91%</strong>
+                <span>Expenses</span>
+                <strong>{formatCurrency(monthlySpending)}</strong>
               </div>
             </div>
           </div>
@@ -276,80 +342,51 @@ function App() {
 </Link>
             </div>
 
-            <div className="transaction">
-              <div className="transaction-icon food">🍔</div>
-              <div className="transaction-info">
-                <strong>Swiggy</strong>
-                <span>Food & Dining • Today</span>
-              </div>
-              <strong className="amount expense">-₹450</strong>
-            </div>
-
-            <div className="transaction">
-              <div className="transaction-icon shopping">🛍️</div>
-              <div className="transaction-info">
-                <strong>Amazon</strong>
-                <span>Shopping • Yesterday</span>
-              </div>
-              <strong className="amount expense">-₹2,499</strong>
-            </div>
-
-            <div className="transaction">
-              <div className="transaction-icon salary">💰</div>
-              <div className="transaction-info">
-                <strong>Salary</strong>
-                <span>Income • Sep 1</span>
-              </div>
-              <strong className="amount income-amount">+₹65,000</strong>
-            </div>
+            {transactions.slice(0, 3).map(transaction => {
+              const amount = Number(transaction.amount)
+              const date = toLocalDate(transaction.transaction_date)
+              return (
+                <div className="transaction" key={transaction.id}>
+                  <div className="transaction-icon">{amount >= 0 ? '↗' : '↘'}</div>
+                  <div className="transaction-info">
+                    <strong>{transaction.merchant_name || transaction.description || 'Transaction'}</strong>
+                    <span>{transaction.categories?.name || 'Uncategorized'} • {date.toLocaleDateString('en-IN')}</span>
+                  </div>
+                  <strong className={`amount ${amount >= 0 ? 'income-amount' : 'expense'}`}>
+                    {amount >= 0 ? '+' : '-'}{formatCurrency(Math.abs(amount))}
+                  </strong>
+                </div>
+              )
+            })}
+            {!loading && transactions.length === 0 && <p>No transactions recorded yet.</p>}
           </div>
 
           <div className="card budget-card">
             <div className="card-header">
               <div>
-                <h3>Budget Progress</h3>
-                <p>September 2026</p>
+                <h3>Top Spending Categories</h3>
+                <p>{monthLabel}</p>
               </div>
-              <Link to="/budgets" className="view-btn">
-  Manage →
-</Link>
+              <Link to="/transactions" className="view-btn">View transactions →</Link>
             </div>
 
-            <div className="budget-item">
-              <div className="budget-title">
-                <span>Food & Dining</span>
-                <strong>₹6,450 / ₹10,000</strong>
+            {topCategories.map(([name, amount]) => (
+              <div className="budget-item" key={name}>
+                <div className="budget-title">
+                  <span>{name}</span>
+                  <strong>{formatCurrency(amount)}</strong>
+                </div>
+                <div className="progress">
+                  <div style={{ width: `${Math.min((amount / monthlySpending) * 100, 100)}%` }}></div>
+                </div>
+                <span className="remaining">{monthlySpending ? `${Math.round((amount / monthlySpending) * 100)}% of monthly spending` : 'No spending recorded'}</span>
               </div>
-              <div className="progress">
-                <div style={{width: '64%'}}></div>
-              </div>
-              <span className="remaining">₹3,550 remaining</span>
-            </div>
-
-            <div className="budget-item">
-              <div className="budget-title">
-                <span>Shopping</span>
-                <strong>₹7,200 / ₹10,000</strong>
-              </div>
-              <div className="progress">
-                <div style={{width: '72%'}}></div>
-              </div>
-              <span className="remaining">₹2,800 remaining</span>
-            </div>
-
-            <div className="budget-item">
-              <div className="budget-title">
-                <span>Transport</span>
-                <strong>₹2,100 / ₹5,000</strong>
-              </div>
-              <div className="progress">
-                <div style={{width: '42%'}}></div>
-              </div>
-              <span className="remaining">₹2,900 remaining</span>
-            </div>
+            ))}
+            {!loading && topCategories.length === 0 && <p>No expenses recorded this month.</p>}
           </div>
         </section>
       </main>
+      {error && <p role="alert">{error}</p>}
     </div>
   )
 }

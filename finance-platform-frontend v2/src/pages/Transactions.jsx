@@ -1,49 +1,33 @@
 import '../App.css'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { apiRequest } from '../api'
+
+function toTransactionView(transaction) {
+  const amount = Number(transaction.amount)
+  const [year, month, day] = String(transaction.transaction_date).slice(0, 10).split('-').map(Number)
+  return {
+    ...transaction,
+    date: new Date(year, month - 1, day).toLocaleDateString('en-IN'),
+    merchant: transaction.merchant_name || transaction.description || 'Transaction',
+    category: transaction.categories?.name || 'Uncategorized',
+    type: amount >= 0 ? 'Income' : 'Expense',
+    amount: Math.abs(amount),
+  }
+}
+
+function todayDate() {
+  const date = new Date()
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 10)
+}
 
 function Transactions() {
-  const [transactions, setTransactions] = useState([
-    {
-      id: 1,
-      date: '15 Sep 2026',
-      merchant: 'Swiggy',
-      category: 'Food & Dining',
-      type: 'Expense',
-      amount: 450
-    },
-    {
-      id: 2,
-      date: '14 Sep 2026',
-      merchant: 'Amazon',
-      category: 'Shopping',
-      type: 'Expense',
-      amount: 2499
-    },
-    {
-      id: 3,
-      date: '12 Sep 2026',
-      merchant: 'Uber',
-      category: 'Transport',
-      type: 'Expense',
-      amount: 380
-    },
-    {
-      id: 4,
-      date: '10 Sep 2026',
-      merchant: 'Netflix',
-      category: 'Entertainment',
-      type: 'Expense',
-      amount: 649
-    },
-    {
-      id: 5,
-      date: '01 Sep 2026',
-      merchant: 'Salary',
-      category: 'Income',
-      type: 'Income',
-      amount: 65000
-    }
-  ])
+  const navigate = useNavigate()
+  const [transactions, setTransactions] = useState([])
+  const [accountId, setAccountId] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
@@ -53,8 +37,24 @@ function Transactions() {
     merchant: '',
     category: 'Food & Dining',
     type: 'Expense',
-    amount: ''
+    amount: '',
+    date: todayDate(),
   })
+
+  useEffect(() => {
+    if (!localStorage.getItem('token')) {
+      navigate('/login', { replace: true })
+      return
+    }
+
+    Promise.all([apiRequest('/accounts'), apiRequest('/transactions')])
+      .then(([accounts, storedTransactions]) => {
+        setAccountId(accounts[0]?.id || null)
+        setTransactions(storedTransactions.map(toTransactionView))
+      })
+      .catch(requestError => setError(requestError.message))
+      .finally(() => setLoading(false))
+  }, [navigate])
 
   const totalIncome = transactions
     .filter(transaction => transaction.type === 'Income')
@@ -75,44 +75,62 @@ function Transactions() {
     return matchesSearch && matchesCategory
   })
 
-  function addTransaction(e) {
+  async function addTransaction(e) {
   e.preventDefault()
+  setError('')
 
   if (!newTransaction.merchant || !newTransaction.amount) {
-    alert('Please fill all fields')
+    setError('Please fill all fields')
     return
   }
 
   if (Number(newTransaction.amount) <= 0) {
-    alert('Amount must be greater than 0')
+    setError('Amount must be greater than 0')
     return
   }
 
-    const transaction = {
-      id: Date.now(),
-      date: '15 Sep 2026',
-      merchant: newTransaction.merchant,
-      category: newTransaction.category,
-      type: newTransaction.type,
-      amount: Number(newTransaction.amount)
+    if (!accountId) {
+      setError('No account is available for this user.')
+      return
     }
 
-    setTransactions([transaction, ...transactions])
+    try {
+      const amount = Number(newTransaction.amount) * (newTransaction.type === 'Expense' ? -1 : 1)
+      const transaction = await apiRequest('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          account_id: accountId,
+          category_name: newTransaction.category,
+          amount,
+          transaction_date: newTransaction.date,
+          merchant_name: newTransaction.merchant,
+          description: newTransaction.category,
+        }),
+      })
+      setTransactions(current => [toTransactionView(transaction), ...current])
 
-    setNewTransaction({
-      merchant: '',
-      category: 'Food & Dining',
-      type: 'Expense',
-      amount: ''
-    })
+      setNewTransaction({
+        merchant: '',
+        category: 'Food & Dining',
+        type: 'Expense',
+        amount: '',
+        date: todayDate(),
+      })
 
-    setShowForm(false)
+      setShowForm(false)
+    } catch (requestError) {
+      setError(requestError.message)
+    }
   }
 
-  function deleteTransaction(id) {
-    setTransactions(
-      transactions.filter(transaction => transaction.id !== id)
-    )
+  async function deleteTransaction(id) {
+    setError('')
+    try {
+      await apiRequest(`/transactions/${id}`, { method: 'DELETE' })
+      setTransactions(current => current.filter(transaction => transaction.id !== id))
+    } catch (requestError) {
+      setError(requestError.message)
+    }
   }
 
   return (
@@ -159,6 +177,8 @@ function Transactions() {
         </div>
       </div>
 
+      {error && <p role="alert">{error}</p>}
+
       {showForm && (
         <form className="transaction-form" onSubmit={addTransaction}>
           <h3>Add New Transaction</h3>
@@ -168,7 +188,7 @@ function Transactions() {
               <label>Merchant</label>
               <input
                 type="text"
-                placeholder="e.g. Swiggy"
+                placeholder="Merchant or source"
                 value={newTransaction.merchant}
                 onChange={e =>
                   setNewTransaction({
@@ -228,6 +248,15 @@ function Transactions() {
                     amount: e.target.value
                   })
                 }
+              />
+            </div>
+
+            <div>
+              <label>Date</label>
+              <input
+                type="date"
+                value={newTransaction.date}
+                onChange={e => setNewTransaction({ ...newTransaction, date: e.target.value })}
               />
             </div>
           </div>
@@ -338,7 +367,7 @@ function Transactions() {
 
           {filteredTransactions.length === 0 && (
             <div className="no-results">
-              No transactions found.
+              {loading ? 'Loading transactions...' : 'No transactions found.'}
             </div>
           )}
         </div>

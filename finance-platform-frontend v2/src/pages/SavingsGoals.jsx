@@ -1,30 +1,41 @@
 import '../App.css'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { apiRequest } from '../api'
+
+function toGoalView(goal) {
+  return {
+    ...goal,
+    name: goal.goal_name,
+    target: Number(goal.target_amount),
+    current: Number(goal.current_amount || 0),
+    date: goal.target_date ? String(goal.target_date).slice(0, 10) : '',
+  }
+}
+
+function formatDate(value) {
+  if (!value) return 'No target date'
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(year, month - 1, day).toLocaleDateString('en-IN')
+}
 
 function SavingsGoals() {
-  const [goals, setGoals] = useState([
-    {
-      id: 1,
-      name: 'New Laptop',
-      target: 80000,
-      current: 35000,
-      date: '30 Dec 2026'
-    },
-    {
-      id: 2,
-      name: 'Vacation',
-      target: 50000,
-      current: 18000,
-      date: '15 Mar 2027'
-    },
-    {
-      id: 3,
-      name: 'Emergency Fund',
-      target: 100000,
-      current: 65000,
-      date: '30 Jun 2027'
+  const navigate = useNavigate()
+  const [goals, setGoals] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!localStorage.getItem('token')) {
+      navigate('/login', { replace: true })
+      return
     }
-  ])
+
+    apiRequest('/savings-goals')
+      .then(storedGoals => setGoals(storedGoals.map(toGoalView)))
+      .catch(requestError => setError(requestError.message))
+      .finally(() => setLoading(false))
+  }, [navigate])
 
   const [showForm, setShowForm] = useState(false)
 
@@ -47,47 +58,46 @@ function SavingsGoals() {
 
   const totalRemaining = totalTarget - totalSaved
 
-   function addGoal(e) {
+  async function addGoal(e) {
   e.preventDefault()
+  setError('')
 
-  if (!newGoal.goalName || !newGoal.targetAmount) {
-    alert('Please fill all fields')
+  if (!newGoal.name || !newGoal.target) {
+    setError('Enter a goal name and target amount.')
     return
   }
 
-  if (Number(newGoal.targetAmount) <= 0) {
-    alert('Target amount must be greater than 0')
+  if (Number(newGoal.target) <= 0 || Number(newGoal.current || 0) < 0) {
+    setError('Enter a positive target and a non-negative saved amount.')
     return
   }
 
-    if (!newGoal.name || !newGoal.target) {
-      return
+    try {
+      const goal = await apiRequest('/savings-goals', {
+        method: 'POST',
+        body: JSON.stringify({
+          goal_name: newGoal.name,
+          target_amount: Number(newGoal.target),
+          current_amount: Number(newGoal.current) || 0,
+          target_date: newGoal.date || null,
+        }),
+      })
+      setGoals(current => [...current, toGoalView(goal)])
+      setNewGoal({ name: '', target: '', current: '', date: '' })
+      setShowForm(false)
+    } catch (requestError) {
+      setError(requestError.message)
     }
-
-    const goal = {
-      id: Date.now(),
-      name: newGoal.name,
-      target: Number(newGoal.target),
-      current: Number(newGoal.current) || 0,
-      date: newGoal.date || 'Not specified'
-    }
-
-    setGoals([...goals, goal])
-
-    setNewGoal({
-      name: '',
-      target: '',
-      current: '',
-      date: ''
-    })
-
-    setShowForm(false)
   }
 
-  function deleteGoal(id) {
-    setGoals(
-      goals.filter(goal => goal.id !== id)
-    )
+  async function deleteGoal(id) {
+    setError('')
+    try {
+      await apiRequest(`/savings-goals/${id}`, { method: 'DELETE' })
+      setGoals(current => current.filter(goal => goal.id !== id))
+    } catch (requestError) {
+      setError(requestError.message)
+    }
   }
 
   return (
@@ -133,6 +143,8 @@ function SavingsGoals() {
           </strong>
         </div>
       </div>
+
+      {error && <p role="alert">{error}</p>}
 
       {showForm && (
         <form className="goal-form" onSubmit={addGoal}>
@@ -245,7 +257,7 @@ function SavingsGoals() {
               <h3>{goal.name}</h3>
 
               <p className="goal-date">
-                Target date: {goal.date}
+                Target date: {formatDate(goal.date)}
               </p>
 
               <div className="goal-amount">
@@ -276,6 +288,8 @@ function SavingsGoals() {
             </div>
           )
         })}
+        {!loading && goals.length === 0 && <p>No savings goals recorded for this account.</p>}
+        {loading && <p>Loading savings goals...</p>}
       </div>
     </div>
   )

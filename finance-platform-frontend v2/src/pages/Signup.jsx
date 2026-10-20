@@ -1,6 +1,7 @@
 import '../App.css'
 import { Link, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
+import { apiRequest } from '../api'
 
 function Signup() {
   const navigate = useNavigate()
@@ -9,22 +10,35 @@ function Signup() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  function handleSignup(e) {
+  async function handleSignup(e) {
     e.preventDefault()
+    setError('')
 
     if (!name || !email || !password || !confirmPassword) {
-      alert('Please fill all fields')
+      setError('Please fill all fields')
       return
     }
 
     if (password !== confirmPassword) {
-      alert('Passwords do not match')
+      setError('Passwords do not match')
       return
     }
 
-    alert('Account created successfully')
-    navigate('/login')
+    setLoading(true)
+    try {
+      await apiRequest('/users', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password_hash: password }),
+      })
+      navigate('/login')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -86,8 +100,10 @@ function Signup() {
             />
           </div>
 
-          <button type="submit" className="auth-btn">
-            Create Account
+          {error && <p role="alert">{error}</p>}
+
+          <button type="submit" className="auth-btn" disabled={loading}>
+            {loading ? 'Creating account...' : 'Create Account'}
           </button>
 
         </form>
