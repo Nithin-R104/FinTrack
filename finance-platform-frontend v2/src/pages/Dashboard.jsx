@@ -2,6 +2,7 @@ import '../App.css'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../api'
+import { useAuth } from '../context/AuthContext'
 
 function readUser() {
   try {
@@ -20,12 +21,12 @@ function formatCurrency(value) {
   return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 }
 
-function App() {
+function Dashboard() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { user, logout } = useAuth()
   const [showNotifications, setShowNotifications] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
-  const [user] = useState(readUser)
   const [transactions, setTransactions] = useState([])
   const [healthData, setHealthData] = useState(null)
   const [healthLoading, setHealthLoading] = useState(true)
@@ -59,10 +60,8 @@ function App() {
       })
   }, [navigate, user])
 
-  function handleLogout() {
-    apiRequest('/logout', { method: 'POST' }).catch(() => {})
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
+  async function handleLogout() {
+    await logout()
     navigate('/login')
   }
 
@@ -125,99 +124,8 @@ function App() {
     : 'attention'
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="logo">
-          <div className="logo-icon">₹</div>
-          <div>
-            <h2>FinTrack</h2>
-            <span>Personal Finance</span>
-          </div>
-        </div>
-
-        <nav>
-          <div className="nav-section">MENU</div>
-
-          <Link
-            to="/dashboard"
-            className={location.pathname === '/dashboard' ? 'nav-item active' : 'nav-item'}
-          >
-            <span>▦</span>
-            Dashboard
-          </Link>
-
-          <Link
-            to="/transactions"
-            className={location.pathname === '/transactions' ? 'nav-item active' : 'nav-item'}
-          >
-            <span>↔</span>
-            Transactions
-          </Link>
-
-          <Link
-            to="/budgets"
-            className={location.pathname === '/budgets' ? 'nav-item active' : 'nav-item'}
-          >
-            <span>◫</span>
-            Budgets
-          </Link>
-
-          <Link
-            to="/savings-goals"
-            className={location.pathname === '/savings-goals' ? 'nav-item active' : 'nav-item'}
-          >
-            <span>◎</span>
-            Savings Goals
-          </Link>
-
-          <Link
-            to="/upload"
-            className={location.pathname === '/upload' ? 'nav-item active' : 'nav-item'}
-          >
-            <span>↑</span>
-            Upload
-          </Link>
-
-          <Link
-            to="/reports"
-            className={location.pathname === '/reports' ? 'nav-item active' : 'nav-item'}
-          >
-            <span>▤</span>
-            Reports
-          </Link>
-
-          <div className="nav-section">AI TOOLS</div>
-
-          <Link
-            to="/advisor"
-            className={
-              location.pathname === '/advisor'
-                ? 'nav-item advisor active'
-                : 'nav-item advisor'
-            }
-          >
-            <span>✦</span>
-            AI Financial Advisor
-          </Link>
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="user-card">
-            <div className="avatar">{user?.name?.charAt(0).toUpperCase() || 'U'}</div>
-            <div>
-              <strong>{user?.name || 'Your account'}</strong>
-              <span>{user?.email || ''}</span>
-            </div>
-          </div>
-
-          <button className="logout-btn" onClick={handleLogout}>
-            ↪ Logout
-          </button>
-        </div>
-      </aside>
-
-      <main className="main">
-        <header className="topbar">
+    <div>
+      <header className="topbar">
           <div>
             <h1>Good evening, {firstName}</h1>
             <p>Here's your financial overview</p>
@@ -541,10 +449,9 @@ function App() {
             {!loading && topCategories.length === 0 && <p>No expenses recorded this month.</p>}
           </div>
         </section>
-      </main>
       {error && <p role="alert">{error}</p>}
     </div>
   )
 }
 
-export default App
+export default Dashboard

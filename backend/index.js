@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const { randomBytes, scryptSync, timingSafeEqual } = require('crypto');
+const jwt = require('jsonwebtoken');
 const prisma = require('./db');
 const { getFinancialHealthScore, getUserFinancialContext } = require('./services/financialHealthService');
 const { checkAiStatus, chatWithAdvisor } = require('./services/aiService');
@@ -9,7 +10,8 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const sessions = new Map();
+const JWT_SECRET = process.env.JWT_SECRET || 'fintrack-secure-jwt-secret-key-2026';
+const revokedTokens = new Set();
 
 function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
@@ -24,16 +26,70 @@ function passwordMatches(password, storedPassword) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
+function generateToken(user) {
+  return jwt.sign(
+    {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: (user.role || 'user').toLowerCase(),
+    },
+    JWT_SECRET,
+    { expiresIn: '24h' }
+  );
+}
+
 function requireUser(req, res, next) {
-  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
-  const userId = token && sessions.get(token);
-  if (!userId) return res.status(401).json({ error: 'Please log in to continue' });
-  req.userId = userId;
-  next();
+  const authHeader = req.get('authorization') || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+
+  if (!token) {
+    return res.status(401).json({ error: 'Please log in to continue. Authentication token missing.' });
+  }
+
+  if (revokedTokens.has(token)) {
+    return res.status(401).json({ error: 'Session has been invalidated. Please log in again.' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded;
+    req.userId = decoded.id;
+    req.userRole = (decoded.role || 'user').toLowerCase();
+    req.token = token;
+    next();
+  } catch (err) {
+    if (err.name === 'TokenExpiredError') {
+      return res.status(401).json({ error: 'Session expired. Please log in again.' });
+    }
+    return res.status(401).json({ error: 'Invalid authentication token.' });
+  }
+}
+
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    const currentRole = (req.userRole || req.user.role || 'user').toLowerCase();
+    const authorized = allowedRoles.map(r => r.toLowerCase()).includes(currentRole);
+
+    if (!authorized) {
+      return res.status(403).json({
+        error: `Access denied. Role '${currentRole}' does not have sufficient permissions. Required role: ${allowedRoles.join(' or ')}`,
+      });
+    }
+    next();
+  };
 }
 
 function publicUser(user) {
-  return { id: user.id, name: user.name, email: user.email };
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: (user.role || 'user').toLowerCase(),
+  };
 }
 
 app.get('/', (req, res) => {
@@ -47,11 +103,30 @@ async function findOrCreateCategory(name) {
   return prisma.categories.create({ data: { name } });
 }
 
-// ===== USERS =====
-app.get('/api/users', async (req, res) => {
+// ===== AUTH / USER INFO =====
+app.get('/api/me', requireUser, async (req, res) => {
+  try {
+    const user = await prisma.users.findUnique({
+      where: { id: req.userId },
+      select: { id: true, name: true, email: true, role: true, created_at: true },
+    });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({
+      ...user,
+      role: (user.role || 'user').toLowerCase(),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch user information' });
+  }
+});
+
+// ===== USERS (Admin-only list) =====
+app.get('/api/users', requireUser, requireRole('admin'), async (req, res) => {
   try {
     const users = await prisma.users.findMany({
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, role: true, created_at: true },
+      orderBy: { id: 'asc' },
     });
     res.json(users);
   } catch (err) {
@@ -60,11 +135,15 @@ app.get('/api/users', async (req, res) => {
   }
 });
 
-app.get('/api/users/:id', async (req, res) => {
+app.get('/api/users/:id', requireUser, async (req, res) => {
   try {
+    const targetId = Number(req.params.id);
+    if (req.userRole !== 'admin' && targetId !== req.userId) {
+      return res.status(403).json({ error: 'Access denied: You can only view your own profile' });
+    }
     const user = await prisma.users.findUnique({
-      where: { id: Number(req.params.id) },
-      select: { id: true, name: true, email: true },
+      where: { id: targetId },
+      select: { id: true, name: true, email: true, role: true, created_at: true },
     });
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json(user);
@@ -81,8 +160,14 @@ app.post('/api/users', async (req, res) => {
       return res.status(400).json({ error: 'Name, email, and password are required' });
     }
 
+    // All newly registered users are created with role 'user'. Admin role can only be assigned via promotion by an existing admin.
     const user = await prisma.users.create({
-      data: { name, email, password_hash: hashPassword(password_hash) },
+      data: {
+        name,
+        email,
+        password_hash: hashPassword(password_hash),
+        role: 'user',
+      },
     });
 
     await prisma.accounts.create({
@@ -94,7 +179,11 @@ app.post('/api/users', async (req, res) => {
       },
     });
 
-    res.status(201).json(publicUser(user));
+    const token = generateToken(user);
+    res.status(201).json({
+      ...publicUser(user),
+      token,
+    });
   } catch (err) {
     if (err.code === 'P2002') return res.status(409).json({ error: 'An account with this email already exists' });
     console.error(err);
@@ -104,12 +193,15 @@ app.post('/api/users', async (req, res) => {
 
 app.put('/api/users/:id', requireUser, async (req, res) => {
   try {
+    const targetId = Number(req.params.id);
+    if (req.userRole !== 'admin' && targetId !== req.userId) {
+      return res.status(403).json({ error: 'Access denied: You can only edit your own profile' });
+    }
     const { name, email } = req.body;
-    if (Number(req.params.id) !== req.userId) return res.status(404).json({ error: 'User not found' });
     const user = await prisma.users.update({
-      where: { id: Number(req.params.id) },
+      where: { id: targetId },
       data: { name, email },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, role: true },
     });
     res.json(user);
   } catch (err) {
@@ -121,10 +213,13 @@ app.put('/api/users/:id', requireUser, async (req, res) => {
 
 app.delete('/api/users/:id', requireUser, async (req, res) => {
   try {
-    if (Number(req.params.id) !== req.userId) return res.status(404).json({ error: 'User not found' });
+    const targetId = Number(req.params.id);
+    if (req.userRole !== 'admin' && targetId !== req.userId) {
+      return res.status(403).json({ error: 'Access denied: You can only delete your own profile' });
+    }
     const user = await prisma.users.delete({
-      where: { id: Number(req.params.id) },
-      select: { id: true, name: true, email: true },
+      where: { id: targetId },
+      select: { id: true, name: true, email: true, role: true },
     });
     res.json({ message: 'User deleted', user });
   } catch (err) {
@@ -134,10 +229,94 @@ app.delete('/api/users/:id', requireUser, async (req, res) => {
   }
 });
 
+// ===== ADMIN ENDPOINTS =====
+app.get('/api/admin/users', requireUser, requireRole('admin'), async (req, res) => {
+  try {
+    const users = await prisma.users.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        created_at: true,
+        _count: {
+          select: {
+            accounts: true,
+            transactions: true,
+            budgets: true,
+          },
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+    res.json(users);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch admin users data' });
+  }
+});
+
+app.patch('/api/admin/users/:id/role', requireUser, requireRole('admin'), async (req, res) => {
+  try {
+    const targetId = Number(req.params.id);
+    const { role } = req.body;
+    const normalizedRole = String(role || '').toLowerCase();
+
+    if (!['admin', 'user'].includes(normalizedRole)) {
+      return res.status(400).json({ error: 'Invalid role. Allowed roles are: admin, user' });
+    }
+
+    const updatedUser = await prisma.users.update({
+      where: { id: targetId },
+      data: { role: normalizedRole },
+      select: { id: true, name: true, email: true, role: true },
+    });
+
+    res.json({ message: `Role updated successfully to ${normalizedRole}`, user: updatedUser });
+  } catch (err) {
+    if (err.code === 'P2025') return res.status(404).json({ error: 'User not found' });
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update user role' });
+  }
+});
+
+app.get('/api/admin/stats', requireUser, requireRole('admin'), async (req, res) => {
+  try {
+    const [totalUsers, adminCount, userCount, totalAccounts, totalTransactions, totalVolume] = await Promise.all([
+      prisma.users.count(),
+      prisma.users.count({ where: { role: 'admin' } }),
+      prisma.users.count({ where: { role: 'user' } }),
+      prisma.accounts.count(),
+      prisma.transactions.count(),
+      prisma.transactions.aggregate({
+        _sum: { amount: true },
+      }),
+    ]);
+
+    res.json({
+      totalUsers,
+      roleDistribution: {
+        admin: adminCount,
+        user: userCount,
+      },
+      totalAccounts,
+      totalTransactions,
+      totalVolume: totalVolume._sum.amount || 0,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch admin statistics' });
+  }
+});
+
 // ===== LOGIN =====
 app.post('/api/login', async (req, res) => {
   try {
     const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
     const user = await prisma.users.findUnique({ where: { email } });
 
     if (!user || !passwordMatches(password, user.password_hash)) {
@@ -151,9 +330,12 @@ app.post('/api/login', async (req, res) => {
       });
     }
 
-    const token = randomBytes(32).toString('hex');
-    sessions.set(token, user.id);
-    res.json({ message: 'Login successful', token, user: publicUser(user) });
+    const token = generateToken(user);
+    res.json({
+      message: 'Login successful',
+      token,
+      user: publicUser(user),
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Login failed' });
@@ -162,8 +344,9 @@ app.post('/api/login', async (req, res) => {
 
 // ===== LOGOUT =====
 app.post('/api/logout', requireUser, (req, res) => {
-  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
-  if (token) sessions.delete(token);
+  if (req.token) {
+    revokedTokens.add(req.token);
+  }
   res.json({ message: 'Logout successful' });
 });
 

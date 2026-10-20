@@ -1,18 +1,22 @@
 import '../App.css'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useState } from 'react'
-import { apiRequest } from '../api'
+import { useAuth } from '../context/AuthContext'
 
 function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const { login } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
+  const from = location.state?.from?.pathname || '/dashboard'
+
   async function handleLogin(e) {
-    e.preventDefault()
+    if (e) e.preventDefault()
     setError('')
 
     if (email === '' || password === '') {
@@ -22,15 +26,10 @@ function Login() {
 
     setLoading(true)
     try {
-      const result = await apiRequest('/login', {
-        method: 'POST',
-        body: JSON.stringify({ email, password }),
-      })
-      localStorage.setItem('token', result.token)
-      localStorage.setItem('user', JSON.stringify(result.user))
-      navigate('/dashboard')
+      await login(email, password)
+      navigate(from, { replace: true })
     } catch (requestError) {
-      setError(requestError.message)
+      setError(requestError.message || 'Login failed')
     } finally {
       setLoading(false)
     }
@@ -38,7 +37,7 @@ function Login() {
 
   return (
     <div className="auth-page">
-      <div className="auth-card">
+      <div className="auth-card" style={{ maxWidth: '440px' }}>
 
         <div className="auth-logo">
           <div className="logo-icon">₹</div>
@@ -75,7 +74,7 @@ function Login() {
             />
           </div>
 
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert" style={{ color: '#ef4444', fontSize: '13px', margin: '4px 0 12px' }}>{error}</p>}
 
           <button type="submit" className="auth-btn" disabled={loading}>
             {loading ? 'Logging in...' : 'Login'}
