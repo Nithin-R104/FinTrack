@@ -23,6 +23,7 @@ function hashPassword(password) {
 }
 
 function passwordMatches(password, storedPassword) {
+  if (!storedPassword || typeof storedPassword !== 'string') return false;
   const [scheme, salt, storedHash] = storedPassword.split(':');
   if (scheme !== 'scrypt' || !salt || !storedHash) return storedPassword === password;
   const expected = Buffer.from(storedHash, 'hex');
@@ -341,7 +342,7 @@ app.post('/api/login', async (req, res) => {
       user: publicUser(user),
     });
   } catch (err) {
-    console.error(err);
+    console.error('[Login Error]:', err.message);
     res.status(500).json({ error: 'Login failed' });
   }
 });
