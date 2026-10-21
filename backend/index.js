@@ -809,6 +809,16 @@ app.post('/api/advisor/chat', requireUser, async (req, res) => {
 
 const PORT = process.env.PORT || 5000;
 
+app.get('/api/db-health', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ database: 'connected' });
+  } catch (error) {
+    console.error('Database health check failed:', error.message);
+    res.status(503).json({ database: 'disconnected' });
+  }
+});
+
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on port ${PORT}`);
 });
