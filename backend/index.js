@@ -10,7 +10,11 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fintrack-secure-jwt-secret-key-2026';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET must be configured in the environment');
+}
 const revokedTokens = new Set();
 
 function hashPassword(password) {
@@ -19,6 +23,7 @@ function hashPassword(password) {
 }
 
 function passwordMatches(password, storedPassword) {
+  if (!storedPassword || typeof storedPassword !== 'string') return false;
   const [scheme, salt, storedHash] = storedPassword.split(':');
   if (scheme !== 'scrypt' || !salt || !storedHash) return storedPassword === password;
   const expected = Buffer.from(storedHash, 'hex');
@@ -337,7 +342,7 @@ app.post('/api/login', async (req, res) => {
       user: publicUser(user),
     });
   } catch (err) {
-    console.error(err);
+    console.error('[Login Error]:', err.message);
     res.status(500).json({ error: 'Login failed' });
   }
 });
@@ -802,6 +807,21 @@ app.post('/api/advisor/chat', requireUser, async (req, res) => {
   }
 });
 
-app.listen(process.env.PORT || 5000, () => {
-  console.log(`Server running on http://localhost:${process.env.PORT || 5000}`);
+
+const PORT = process.env.PORT || 5000;
+
+app.get('/api/db-health', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ database: 'connected' });
+  } catch (error) {
+    console.error('Database health check failed:', error.message);
+    res.status(503).json({ database: 'disconnected' });
+  }
 });
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Server running on port ${PORT}`);
+});
+
+module.exports = app;
