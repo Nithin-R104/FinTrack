@@ -122,3 +122,6 @@ npm run dev
   ```bash
   pg_restore -h localhost -p 5432 -U postgres -d template1 -v "fintrack_backup.dump"
   ```
+
+
+
