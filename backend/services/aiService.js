@@ -1,6 +1,10 @@
 const OLLAMA_BASE_URL = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'phi4-mini:latest';
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 45000;
+const OLLAMA_API_KEY = process.env.OLLAMA_API_KEY?.trim();
+const OLLAMA_AUTH_HEADERS = OLLAMA_API_KEY
+  ? { Authorization: `Bearer ${OLLAMA_API_KEY}` }
+  : {};
 
 /**
  * Check if the local Ollama instance and Phi-4-mini model are available.
@@ -12,6 +16,7 @@ async function checkAiStatus() {
   try {
     const response = await fetch(`${OLLAMA_BASE_URL}/api/tags`, {
       method: 'GET',
+      headers: OLLAMA_AUTH_HEADERS,
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
@@ -68,7 +73,7 @@ Return a valid JSON object ONLY, with these exact keys:
   try {
     const response = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...OLLAMA_AUTH_HEADERS },
       signal: controller.signal,
       body: JSON.stringify({
         model: OLLAMA_MODEL,
@@ -226,7 +231,7 @@ RULES FOR YOUR RESPONSE:
   try {
     const response = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...OLLAMA_AUTH_HEADERS },
       signal: controller.signal,
       body: JSON.stringify({
         model: OLLAMA_MODEL,
