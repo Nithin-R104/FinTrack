@@ -33,7 +33,7 @@
 
 ---
 
-## 3. Project Structure
+## 3. Project's Structure
 
 ```
 FinTrack/
