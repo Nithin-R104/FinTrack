@@ -1,127 +1,70 @@
-# FinTrack — Enterprise Personal Finance Management System
+# FinTrack
 
-> **Course**: Database Systems & BCSE307L | **Faculty Evaluator**: Dr. Deepika J  
-> **School of Computer Science and Engineering, VIT Vellore**  
-> **Team Members**: Ajitesh Mohan, Nithin R, Aditya  
-> **Live Deployment**: [FinTrack on Vercel](https://vercel.com)
+## Project Description
 
----
+FinTrack is a personal finance platform for managing accounts, transactions, budgets, and savings goals. It provides financial health insights and a Phi-4-mini AI advisor, with JWT authentication and role-based access for users and administrators.
 
-## 1. Project Overview
+## Installation Steps
 
-**FinTrack** is an institutional-grade, full-stack personal finance and wealth telemetry platform. It provides an auditable, double-entry transaction timeline, dynamic category budget compliance, milestone savings goals, bank statement parsing, and real-time financial health analytics.
+1. Install Git, Node.js 22.12 or later, and PostgreSQL (or use a Supabase database).
+2. Clone the repository and install dependencies:
 
-### Key Architectural Pillars
-- **Database Engine**: PostgreSQL with 12 normalized relational tables (3NF).
-- **Advanced DB Objects**: SQL Views (`v_category_monthly_summary`), Stored Procedures (`sp_reconcile_account_balance`), and Database Triggers (`trg_sync_account_balance`).
-- **ORM Layer**: Prisma ORM 7 with native PostgreSQL adapter (`@prisma/adapter-pg`).
-- **Frontend Client**: React 19 SPA powered by Vite, featuring a responsive fintech dark-slate design system.
-- **Backend API**: Node.js & Express.js REST API with JWT Bearer authentication and Role-Based Access Control (`admin` / `user`).
+   ```bash
+   git clone https://github.com/Nithin-R104/FinTrack.git
+   cd FinTrack/backend
+   npm install
+   cd "../finance-platform-frontend v2"
+   npm install
+   ```
 
----
+3. Create `backend/.env`:
 
-## 2. Technology Stack
+   ```dotenv
+   DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/finance_platform
+   JWT_SECRET=replace_with_a_long_random_secret
+   OLLAMA_BASE_URL=http://localhost:11434
+   OLLAMA_MODEL=phi4-mini:latest
+   AI_TIMEOUT_MS=180000
+   ```
 
-| Layer | Technology |
-| :--- | :--- |
-| **Frontend** | React 19, Vite, React Router v7, Lucide Icons, Vanilla CSS |
-| **Backend** | Node.js, Express.js |
-| **Database** | PostgreSQL |
-| **ORM** | Prisma ORM 7 (`@prisma/client`, `@prisma/adapter-pg`) |
-| **Security** | Salted `scrypt` password hashing, JWT Bearer tokens, Role-Based Access Control |
-| **Hosting & Deployment** | Vercel (Frontend), PostgreSQL (Local / Supabase) |
+   For a protected hosted model, use its HTTPS URL and add `OLLAMA_API_KEY` with the endpoint's bearer key.
 
----
+4. Create `finance-platform-frontend v2/.env`:
 
-## 3. Project Structure
+   ```dotenv
+   VITE_API_URL=http://localhost:5000
+   ```
 
-```
-FinTrack/
-├── backend/
-│   ├── index.js                     # Express REST API gateway & route handlers
-│   ├── db.js                        # Prisma Client & PostgreSQL pool connection
-│   ├── prisma/
-│   │   ├── schema.prisma            # 12-table relational Prisma schema
-│   │   ├── migrations/              # Database views, procedures & triggers
-│   │   └── seed.js                  # Initial database seeding script
-│   └── services/                    # Financial telemetry & AI advisor logic
-├── finance-platform-frontend v2/
-│   ├── src/
-│   │   ├── App.jsx                  # Main application routes
-│   │   ├── api.js                   # Centralized Axios API client
-│   │   ├── pages/                   # Dashboard, Transactions, Budgets, Goals, Reports
-│   │   ├── components/              # Layout, Sidebar, Topbar, Modals
-│   │   └── context/AuthContext.jsx  # Global JWT auth session provider
-│   ├── vercel.json                  # Vercel SPA client-side routing configuration
-│   └── package.json
-├── docs/
-│   ├── DATABASE_DESIGN.md           # ER Diagram, Relational Schema, Data Dictionary, 3NF Proof
-│   └── PROJECT_PLANNING.md          # Academic proposal, Problem Statement, Scope, Gantt Chart
-├── backup_db.bat                    # Automated PostgreSQL pg_dump script
-├── restore_db.bat                   # Automated PostgreSQL pg_restore script
-├── open_database_studio.bat         # 1-click Prisma Studio database GUI launcher
-└── start_fintrack_all.bat           # 1-click full platform launcher
-```
+5. Initialize the database from `backend/`:
 
----
+   ```bash
+   npx prisma db push --config prisma7.config.ts
+   ```
 
-## 4. Local Installation & Execution
+## Technology Stack
 
-### Prerequisites
-- **Node.js**: v20 or higher
-- **PostgreSQL**: Local server or cloud connection (port 5432)
+- Frontend: React, Vite, React Router, CSS.
+- Backend: Node.js, Express, Prisma ORM.
+- Database: PostgreSQL / Supabase.
+- Authentication: JWT, scrypt password hashing, role-based access control.
+- AI: Ollama and Phi-4-mini, hosted on AWS EC2 through a protected ngrok tunnel.
+- Hosting: Vercel frontend and Render backend.
 
-### Step 1: Database Setup
-```bash
-cd backend
-npm install
-npx prisma db push
-node prisma/seed.js
-```
+## Execution Steps
 
-### Step 2: Start Backend Server
-```bash
-cd backend
-npm start
-# Server runs on http://localhost:5000
-```
+1. Start the backend:
 
-### Step 3: Start Frontend Client
-```bash
-cd "finance-platform-frontend v2"
-npm install
-npm run dev
-# Application runs on http://localhost:5173
-```
+   ```bash
+   cd backend
+   npm start
+   ```
 
----
+2. In a second terminal, start the frontend:
 
-## 5. Deployment Guide (Vercel)
+   ```bash
+   cd "finance-platform-frontend v2"
+   npm run dev
+   ```
 
-1. Push your latest code to your GitHub branch (`ajitesh2` / `main`).
-2. Log in to [Vercel](https://vercel.com) and click **"Add New Project"**.
-3. Import your **FinTrack** repository.
-4. In the **Configure Project** screen:
-   - **Framework Preset**: `Vite`
-   - **Root Directory**: Click "Edit" and choose `finance-platform-frontend v2`.
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-5. Under **Environment Variables**, add:
-   - `VITE_API_URL`: Your live backend URL (e.g. `https://your-backend.onrender.com`).
-6. Click **Deploy**. Vercel will build the frontend and provide your global HTTPS live URL.
-
----
-
-## 6. Database Backup & Recovery
-
-- **Backup**: Double-click [`backup_db.bat`](./backup_db.bat) or run:
-  ```bash
-  pg_dump -h localhost -p 5432 -U postgres -F c -b -v -f "fintrack_backup.dump" template1
-  ```
-- **Restore**: Double-click [`restore_db.bat`](./restore_db.bat) or run:
-  ```bash
-  pg_restore -h localhost -p 5432 -U postgres -d template1 -v "fintrack_backup.dump"
-  ```
-
-
-
+3. Open the URL displayed by Vite, usually `http://localhost:5173`.
+4. For local AI, install Ollama, run `ollama pull phi4-mini:latest`, and keep Ollama running. For hosted AI, keep the configured AWS Ollama and ngrok services running.
