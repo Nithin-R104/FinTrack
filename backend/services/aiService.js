@@ -7,7 +7,10 @@ const OLLAMA_AUTH_HEADERS = OLLAMA_API_KEY
   : {};
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim();
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODELS = Array.from(
+  new Set([GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'])
+);
 const GEMINI_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 20000;
 
 /**
@@ -17,9 +20,6 @@ async function callGemini({ systemInstruction, messages, jsonMode = false, tempe
   if (!GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY is not configured');
   }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   const contents = messages.map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
@@ -36,36 +36,47 @@ async function callGemini({ systemInstruction, messages, jsonMode = false, tempe
     },
   };
 
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify(body),
-    });
-    clearTimeout(timeoutId);
+  let lastErr = null;
+  for (const modelName of GEMINI_FALLBACK_MODELS) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify(body),
+      });
+      clearTimeout(timeoutId);
 
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      throw new Error(`Gemini returned HTTP ${response.status}${errText ? `: ${errText.slice(0, 160)}` : ''}`);
+      if (!response.ok) {
+        const errText = await response.text().catch(() => '');
+        lastErr = new Error(`Gemini (${modelName}) HTTP ${response.status}${errText ? `: ${errText.slice(0, 160)}` : ''}`);
+        console.warn(`[aiService] ${lastErr.message}`);
+        continue;
+      }
+
+      const data = await response.json();
+      const text = data.candidates?.[0]?.content?.parts
+        ?.map(p => p.text || '')
+        .join('')
+        .trim();
+
+      if (!text) {
+        lastErr = new Error(`Gemini (${modelName}) returned an empty response`);
+        continue;
+      }
+
+      return { text, model: modelName };
+    } catch (err) {
+      clearTimeout(timeoutId);
+      lastErr = err;
+      console.warn(`[aiService] Gemini (${modelName}) error: ${err.message}`);
     }
-
-    const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts
-      ?.map(p => p.text || '')
-      .join('')
-      .trim();
-
-    if (!text) {
-      throw new Error('Gemini returned an empty response');
-    }
-
-    return text;
-  } catch (err) {
-    clearTimeout(timeoutId);
-    throw err;
   }
+
+  throw lastErr || new Error('All Gemini fallback models failed');
 }
 
 /**
@@ -206,7 +217,7 @@ Return a valid JSON object ONLY, with these exact keys:
 
     if (GEMINI_API_KEY) {
       try {
-        const rawGemini = await callGemini({
+        const { text: rawGemini, model: usedModel } = await callGemini({
           systemInstruction: 'You are a professional financial advisor. Return your response as a valid JSON object only. Do not invent financial data or figures not provided.',
           messages: [{ role: 'user', content: prompt }],
           jsonMode: true,
@@ -225,7 +236,7 @@ Return a valid JSON object ONLY, with these exact keys:
           recommendations: Array.isArray(parsed.recommendations) && parsed.recommendations.length
             ? parsed.recommendations
             : buildFallbackRecommendations(metrics),
-          source: GEMINI_MODEL,
+          source: usedModel,
         };
       } catch (geminiErr) {
         console.warn(`[aiService] Gemini score insights fallback failed: ${geminiErr.message}`);
@@ -373,7 +384,7 @@ RULES FOR YOUR RESPONSE:
 
     if (GEMINI_API_KEY) {
       try {
-        const geminiReply = await callGemini({
+        const { text: geminiReply, model: usedModel } = await callGemini({
           systemInstruction: systemPrompt,
           messages: [...formattedHistory, { role: 'user', content: message }],
           jsonMode: false,
@@ -382,7 +393,7 @@ RULES FOR YOUR RESPONSE:
         });
         return {
           reply: geminiReply,
-          source: GEMINI_MODEL,
+          source: usedModel,
         };
       } catch (geminiErr) {
         console.warn(`[aiService] Gemini chat fallback failed: ${geminiErr.message}`);
