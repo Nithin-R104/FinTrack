@@ -6,6 +6,68 @@ const OLLAMA_AUTH_HEADERS = OLLAMA_API_KEY
   ? { Authorization: `Bearer ${OLLAMA_API_KEY}` }
   : {};
 
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim();
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
+const GEMINI_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 20000;
+
+/**
+ * Call Google Gemini REST API as a cloud AI fallback when Ollama is unreachable.
+ */
+async function callGemini({ systemInstruction, messages, jsonMode = false, temperature = 0.3, maxOutputTokens = 550 }) {
+  if (!GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY is not configured');
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+  const contents = messages.map(m => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: String(m.content || '') }],
+  }));
+
+  const body = {
+    systemInstruction: { parts: [{ text: systemInstruction }] },
+    contents,
+    generationConfig: {
+      temperature,
+      maxOutputTokens,
+      ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+    },
+  };
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(`Gemini returned HTTP ${response.status}${errText ? `: ${errText.slice(0, 160)}` : ''}`);
+    }
+
+    const data = await response.json();
+    const text = data.candidates?.[0]?.content?.parts
+      ?.map(p => p.text || '')
+      .join('')
+      .trim();
+
+    if (!text) {
+      throw new Error('Gemini returned an empty response');
+    }
+
+    return text;
+  } catch (err) {
+    clearTimeout(timeoutId);
+    throw err;
+  }
+}
+
 /**
  * Check if the local Ollama instance and Phi-4-mini model are available.
  */
@@ -22,6 +84,15 @@ async function checkAiStatus() {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
+      if (GEMINI_API_KEY) {
+        return {
+          available: true,
+          model: GEMINI_MODEL,
+          modelLoaded: true,
+          provider: 'gemini',
+          fallbackActive: true,
+        };
+      }
       return { available: false, error: `Ollama returned HTTP ${response.status}` };
     }
 
@@ -32,10 +103,20 @@ async function checkAiStatus() {
       available: true,
       model: OLLAMA_MODEL,
       modelLoaded: modelExists,
+      provider: 'ollama',
       availableModels: data.models?.map(m => m.name) || [],
     };
   } catch (err) {
     clearTimeout(timeoutId);
+    if (GEMINI_API_KEY) {
+      return {
+        available: true,
+        model: GEMINI_MODEL,
+        modelLoaded: true,
+        provider: 'gemini',
+        fallbackActive: true,
+      };
+    }
     return {
       available: false,
       error: err.name === 'AbortError' ? 'Connection to Ollama timed out' : err.message,
@@ -121,7 +202,36 @@ Return a valid JSON object ONLY, with these exact keys:
     };
   } catch (err) {
     clearTimeout(timeoutId);
-    console.warn(`[aiService] Score insights fallback used: ${err.message}`);
+    console.warn(`[aiService] Ollama score insights failed (${err.message}); trying Gemini fallback...`);
+
+    if (GEMINI_API_KEY) {
+      try {
+        const rawGemini = await callGemini({
+          systemInstruction: 'You are a professional financial advisor. Return your response as a valid JSON object only. Do not invent financial data or figures not provided.',
+          messages: [{ role: 'user', content: prompt }],
+          jsonMode: true,
+          temperature: 0.2,
+          maxOutputTokens: 450,
+        });
+        const parsed = JSON.parse(rawGemini);
+        return {
+          summary: parsed.summary || buildFallbackSummary(metrics),
+          positive_habits: Array.isArray(parsed.positive_habits) && parsed.positive_habits.length
+            ? parsed.positive_habits
+            : buildFallbackHabits(metrics),
+          areas_for_improvement: Array.isArray(parsed.areas_for_improvement) && parsed.areas_for_improvement.length
+            ? parsed.areas_for_improvement
+            : buildFallbackImprovements(metrics),
+          recommendations: Array.isArray(parsed.recommendations) && parsed.recommendations.length
+            ? parsed.recommendations
+            : buildFallbackRecommendations(metrics),
+          source: GEMINI_MODEL,
+        };
+      } catch (geminiErr) {
+        console.warn(`[aiService] Gemini score insights fallback failed: ${geminiErr.message}`);
+      }
+    }
+
     return {
       summary: buildFallbackSummary(metrics),
       positive_habits: buildFallbackHabits(metrics),
@@ -259,7 +369,25 @@ RULES FOR YOUR RESPONSE:
     };
   } catch (err) {
     clearTimeout(timeoutId);
-    console.warn(`[aiService] Chat fallback used: ${err.message}`);
+    console.warn(`[aiService] Ollama chat failed (${err.message}); trying Gemini fallback...`);
+
+    if (GEMINI_API_KEY) {
+      try {
+        const geminiReply = await callGemini({
+          systemInstruction: systemPrompt,
+          messages: [...formattedHistory, { role: 'user', content: message }],
+          jsonMode: false,
+          temperature: 0.3,
+          maxOutputTokens: 550,
+        });
+        return {
+          reply: geminiReply,
+          source: GEMINI_MODEL,
+        };
+      } catch (geminiErr) {
+        console.warn(`[aiService] Gemini chat fallback failed: ${geminiErr.message}`);
+      }
+    }
 
     // Generate intelligent fallback response using verified backend data
     const fallbackReply = generateFallbackChatReply(message, context);
