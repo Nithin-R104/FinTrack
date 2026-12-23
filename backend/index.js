@@ -101,6 +101,16 @@ app.get('/', (req, res) => {
   res.send('Server is running!');
 });
 
+app.get('/api/health', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: 'ok', db: 'connected' });
+  } catch (err) {
+    console.error('Health check failed:', err);
+    res.status(500).json({ status: 'error', db: 'disconnected' });
+  }
+});
+
 // Helper: find a category by name, or create it if it doesn't exist yet
 async function findOrCreateCategory(name) {
   let category = await prisma.categories.findFirst({ where: { name } });
