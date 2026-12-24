@@ -1,6 +1,16 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
+const NAV_LINKS = [
+  { to: '/dashboard', label: 'Dashboard' },
+  { to: '/transactions', label: 'Transactions' },
+  { to: '/budgets', label: 'Budgets' },
+  { to: '/savings-goals', label: 'Savings Goals' },
+  { to: '/upload', label: 'Upload' },
+  { to: '/reports', label: 'Reports' },
+  { to: '/advisor', label: 'AI Financial Advisor' },
+]
+
 export function Sidebar() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -11,139 +21,56 @@ export function Sidebar() {
     navigate('/login')
   }
 
-  const userInitial = user?.name ? user.name.charAt(0).toUpperCase() : 'U'
-  const roleName = (user?.role || 'user').toUpperCase()
-
   return (
-    <aside className="sidebar">
-      <div className="logo">
-        <div className="logo-icon">₹</div>
-        <div>
-          <h2>FinTrack</h2>
-          <span>Personal Finance</span>
-        </div>
-      </div>
-
-      <nav>
-        <div className="nav-section">MENU</div>
-
-        <Link
-          to="/dashboard"
-          className={location.pathname === '/dashboard' ? 'nav-item active' : 'nav-item'}
-        >
-          <span>▦</span>
-          Dashboard
+    <header className="editorial-topnav">
+      <div className="editorial-topnav-inner">
+        <Link to="/dashboard" className="editorial-brand">
+          <span className="editorial-brand-mark" aria-hidden="true">₹</span>
+          <span className="editorial-brand-name">FinTrack</span>
         </Link>
 
-        <Link
-          to="/transactions"
-          className={location.pathname === '/transactions' ? 'nav-item active' : 'nav-item'}
-        >
-          <span>↔</span>
-          Transactions
-        </Link>
+        <nav className="editorial-nav-links" aria-label="Primary">
+          {NAV_LINKS.map((item) => {
+            const active = location.pathname === item.to
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={active ? 'editorial-nav-link active' : 'editorial-nav-link'}
+              >
+                {item.label}
+              </Link>
+            )
+          })}
 
-        <Link
-          to="/budgets"
-          className={location.pathname === '/budgets' ? 'nav-item active' : 'nav-item'}
-        >
-          <span>◫</span>
-          Budgets
-        </Link>
-
-        <Link
-          to="/savings-goals"
-          className={location.pathname === '/savings-goals' ? 'nav-item active' : 'nav-item'}
-        >
-          <span>◎</span>
-          Savings Goals
-        </Link>
-
-        <Link
-          to="/upload"
-          className={location.pathname === '/upload' ? 'nav-item active' : 'nav-item'}
-        >
-          <span>↑</span>
-          Upload
-        </Link>
-
-        <Link
-          to="/reports"
-          className={location.pathname === '/reports' ? 'nav-item active' : 'nav-item'}
-        >
-          <span>▤</span>
-          Reports
-        </Link>
-
-        {/* ROLE-BASED MENU ACCESS: Admin Panel only visible to Admin users */}
-        {isAdmin && (
-          <>
-            <div className="nav-section" style={{ color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>🛡️</span> ADMIN ACCESS
-            </div>
-
+          {isAdmin && (
             <Link
               to="/admin"
-              className={location.pathname === '/admin' ? 'nav-item active' : 'nav-item'}
-              style={{
-                borderLeft: location.pathname === '/admin' ? '3px solid #fbbf24' : '3px solid transparent',
-              }}
+              className={
+                location.pathname === '/admin'
+                  ? 'editorial-nav-link active'
+                  : 'editorial-nav-link'
+              }
             >
-              <span>⚙</span>
               Admin Portal
             </Link>
-          </>
-        )}
+          )}
+        </nav>
 
-        <div className="nav-section">AI TOOLS</div>
-
-        <Link
-          to="/advisor"
-          className={
-            location.pathname === '/advisor'
-              ? 'nav-item advisor active'
-              : 'nav-item advisor'
-          }
-        >
-          <span>✦</span>
-          AI Financial Advisor
-        </Link>
-      </nav>
-
-      <div className="sidebar-bottom">
-        <div className="user-card">
-          <div className="avatar" style={{ background: isAdmin ? '#b45309' : '#3730a3' }}>
-            {userInitial}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <strong style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {user?.name || 'User'}
-              </strong>
-              <span
-                style={{
-                  background: isAdmin ? '#fef3c7' : '#e0e7ff',
-                  color: isAdmin ? '#92400e' : '#3730a3',
-                  fontSize: '9px',
-                  fontWeight: 'bold',
-                  padding: '1px 5px',
-                  borderRadius: '4px',
-                  letterSpacing: '0.5px'
-                }}
-              >
-                {roleName}
-              </span>
-            </div>
-            <span style={{ fontSize: '10px', color: '#9ca3af', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user?.email || ''}
-            </span>
-          </div>
+        <div className="editorial-user-actions">
+          <span className="editorial-user-name" title={user?.email || ''}>
+            {user?.name || 'User'}
+            {isAdmin ? ' · Admin' : ''}
+          </span>
+          <button
+            type="button"
+            className="editorial-signout-btn"
+            onClick={handleLogout}
+          >
+            Sign out
+          </button>
         </div>
-
-        <button className="logout-btn" onClick={handleLogout} style={{ marginTop: '12px' }}>
-          ↪ Logout
-        </button>
       </div>
-    </aside>
+    </header>
   )
 }
