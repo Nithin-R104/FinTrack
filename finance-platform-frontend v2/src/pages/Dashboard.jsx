@@ -1,36 +1,64 @@
-import '../App.css'
-import { Link, useNavigate, useLocation } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { apiRequest } from '../api'
 import { useAuth } from '../context/AuthContext'
 
-function readUser() {
-  try {
-    return JSON.parse(localStorage.getItem('user') || 'null')
-  } catch {
-    return null
-  }
-}
-
-function toLocalDate(value) {
-  const [year, month, day] = String(value).slice(0, 10).split('-').map(Number)
-  return new Date(year, month - 1, day)
-}
-
 function formatCurrency(value) {
-  return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+  return `₹${Math.abs(Number(value || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+}
+
+function formatDateLong(value) {
+  if (!value) return '—'
+  const [year, month, day] = String(value).slice(0, 10).split('-').map(Number)
+  return new Date(year, month - 1, day).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+function buildAreaChartPath(points, width, topY, bottomY) {
+  if (!points.length) return { line: '', area: '', coords: [] }
+  const values = points.map((p) => p.value)
+  const minVal = Math.min(...values, 0)
+  const maxVal = Math.max(...values, 1)
+  const span = Math.max(1, maxVal - minVal)
+  const stepX = points.length > 1 ? width / (points.length - 1) : width
+
+  const coords = points.map((p, i) => {
+    const x = i * stepX
+    const norm = (p.value - minVal) / span
+    const y = bottomY - norm * (bottomY - topY)
+    return { x, y, label: p.label }
+  })
+
+  if (coords.length === 1) {
+    const { x, y } = coords[0]
+    return {
+      line: `M0,${y} L${width},${y}`,
+      area: `M0,${y} L${width},${y} L${width},${bottomY} L0,${bottomY} Z`,
+      coords,
+    }
+  }
+
+  let line = `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i]
+    const p1 = coords[i + 1]
+    const cx = ((p0.x + p1.x) / 2).toFixed(1)
+    line += ` C${cx},${p0.y.toFixed(1)} ${cx},${p1.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`
+  }
+  const last = coords[coords.length - 1]
+  const area = `${line} L${last.x.toFixed(1)},${bottomY} L${coords[0].x.toFixed(1)},${bottomY} Z`
+  return { line, area, coords }
 }
 
 function Dashboard() {
   const navigate = useNavigate()
-  const location = useLocation()
-  const { user, logout } = useAuth()
-  const [showNotifications, setShowNotifications] = useState(false)
-  const [showProfile, setShowProfile] = useState(false)
+  const { user } = useAuth()
   const [transactions, setTransactions] = useState([])
+  const [accounts, setAccounts] = useState([])
   const [healthData, setHealthData] = useState(null)
-  const [healthLoading, setHealthLoading] = useState(true)
-  const [recalculating, setRecalculating] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -41,415 +69,277 @@ function Dashboard() {
     }
 
     Promise.all([
-      apiRequest('/transactions').catch(err => {
+      apiRequest('/transactions').catch((err) => {
         setError(err.message)
         return []
       }),
-      apiRequest('/financial-health').catch(err => {
-        console.warn('Could not load health score:', err.message)
-        return null
-      }),
+      apiRequest('/accounts').catch(() => []),
+      apiRequest('/financial-health').catch(() => null),
     ])
-      .then(([storedTransactions, storedHealth]) => {
+      .then(([storedTransactions, storedAccounts, storedHealth]) => {
         setTransactions(storedTransactions || [])
+        setAccounts(storedAccounts || [])
         setHealthData(storedHealth)
       })
-      .finally(() => {
-        setLoading(false)
-        setHealthLoading(false)
-      })
+      .finally(() => setLoading(false))
   }, [navigate, user])
-
-  async function handleLogout() {
-    await logout()
-    navigate('/login')
-  }
-
-  function handleRecalculateHealth() {
-    setRecalculating(true)
-    apiRequest('/financial-health/recalculate', { method: 'POST' })
-      .then(updated => {
-        setHealthData(updated)
-      })
-      .catch(err => {
-        console.warn('Recalculate failed:', err)
-      })
-      .finally(() => {
-        setRecalculating(false)
-      })
-  }
 
   const now = new Date()
   const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   const monthLabel = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
-  const monthlyTransactions = transactions.filter(transaction =>
-    String(transaction.transaction_date).startsWith(monthKey)
-  )
-  const totalIncome = monthlyTransactions
-    .filter(transaction => Number(transaction.amount) > 0)
-    .reduce((sum, transaction) => sum + Number(transaction.amount), 0)
-  const monthlySpending = monthlyTransactions
-    .filter(transaction => Number(transaction.amount) < 0)
-    .reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount)), 0)
-  const netFlow = totalIncome - monthlySpending
-  const monthlyMonths = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1)
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-    const spending = transactions
-      .filter(transaction => String(transaction.transaction_date).startsWith(key) && Number(transaction.amount) < 0)
-      .reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount)), 0)
-    return { key, label: date.toLocaleDateString('en-IN', { month: 'short' }), spending }
-  })
-  const chartMax = Math.max(1, ...monthlyMonths.map(month => month.spending))
-  const topCategories = Object.entries(monthlyTransactions
-    .filter(transaction => Number(transaction.amount) < 0)
-    .reduce((categories, transaction) => {
-      const name = transaction.categories?.name || 'Uncategorized'
-      categories[name] = (categories[name] || 0) + Math.abs(Number(transaction.amount))
-      return categories
-    }, {}))
-    .sort((left, right) => right[1] - left[1])
-    .slice(0, 3)
-  const firstName = user?.name?.trim().split(/\s+/)[0] || 'there'
+  const monthShort = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
 
-  const scoreValue = healthData ? healthData.score : null
-  const scoreBadgeClass = healthData?.isProvisional
-    ? 'provisional'
-    : scoreValue >= 80
-    ? 'excellent'
-    : scoreValue >= 65
-    ? 'good'
-    : scoreValue >= 50
-    ? 'fair'
-    : 'attention'
+  const monthlyTransactions = transactions.filter((t) =>
+    String(t.transaction_date).startsWith(monthKey)
+  )
+
+  const totalIncome = monthlyTransactions
+    .filter((t) => Number(t.amount) > 0)
+    .reduce((sum, t) => sum + Number(t.amount), 0)
+
+  const monthlySpending = monthlyTransactions
+    .filter((t) => Number(t.amount) < 0)
+    .reduce((sum, t) => sum + Math.abs(Number(t.amount)), 0)
+
+  const netFlow = totalIncome - monthlySpending
+  const savingsRate = totalIncome > 0 ? ((netFlow / totalIncome) * 100).toFixed(1) : '0.0'
+
+  const expenseCategoryCount = new Set(
+    monthlyTransactions
+      .filter((t) => Number(t.amount) < 0)
+      .map((t) => t.categories?.name || 'Uncategorized')
+  ).size
+
+  const totalNetWorth =
+    accounts.length > 0
+      ? accounts.reduce((sum, a) => sum + Number(a.balance || 0), 0)
+      : netFlow
+
+  // Build 6-month cumulative balance / net flow trend
+  const sixMonths = Array.from({ length: 6 }, (_, index) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    const monthNet = transactions
+      .filter((t) => String(t.transaction_date).startsWith(key))
+      .reduce((sum, t) => sum + Number(t.amount), 0)
+    return {
+      key,
+      label: d.toLocaleDateString('en-IN', { month: 'short' }),
+      monthNet,
+    }
+  })
+
+  let running = 0
+  const chartPoints = sixMonths.map((m) => {
+    running += m.monthNet
+    return { label: m.label, value: running }
+  })
+
+  const { line, area, coords } = buildAreaChartPath(chartPoints, 640, 22, 165)
+  const lastCoord = coords[coords.length - 1]
+  const scoreValue = healthData ? Number(healthData.score) : 0
+  const recentEntries = transactions.slice(0, 5)
+  const accountMap = Object.fromEntries(accounts.map((a) => [a.id, a.account_name]))
 
   return (
     <div>
-      <header className="topbar">
-          <div>
-            <h1>Good evening, {firstName}</h1>
-            <p>Here's your financial overview</p>
+      <header className="ft-page-head">
+        <div>
+          <h1>Dashboard</h1>
+          <p>Your balances, cash flow, and spending in one place.</p>
+        </div>
+        <div className="ft-head-right">
+          <span className="ft-btn-outline" style={{ cursor: 'default' }}>
+            {monthShort}
+          </span>
+        </div>
+      </header>
+
+      {error && <p role="alert" className="ft-error">{error}</p>}
+
+      <section className="ft-split">
+        <div className="ft-split-left">
+          <span className="ft-micro-label">TOTAL NET WORTH</span>
+          <div className="ft-hero-amount">
+            {totalNetWorth < 0 ? `-${formatCurrency(totalNetWorth)}` : formatCurrency(totalNetWorth)}
           </div>
 
-          <div className="top-actions">
-            <div className="top-action-wrapper">
-              <button
-                className="notification"
-                onClick={() => setShowNotifications(!showNotifications)}
-              >
-                🔔
-              </button>
-
-              {showNotifications && (
-                <div className="notification-popup">
-                  <strong>Notifications</strong>
-                  <p>{monthlyTransactions.length} transactions recorded in {monthLabel}.</p>
-                </div>
-              )}
-            </div>
-
-            <div className="top-action-wrapper">
-              <button
-                className="profile"
-                onClick={() => setShowProfile(!showProfile)}
-              >
-                {user?.name?.charAt(0).toUpperCase() || 'U'}
-              </button>
-
-              {showProfile && (
-                <div className="profile-popup">
-                  <strong>{user?.name || 'Your account'}</strong>
-                  <span>{user?.email || ''}</span>
-
-                  <button onClick={handleLogout}>
-                    ↪ Logout
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-
-        <section className="stats">
-          <div className="stat-card">
-            <div className="stat-top">
-              <span>Monthly Net Flow</span>
-              <div className="stat-icon balance">₹</div>
-            </div>
-            <h2>{formatCurrency(netFlow)}</h2>
-            <p>Income less spending in {monthLabel}</p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px', fontSize: '11.5px', color: 'var(--ft-muted)' }}>
+            <span>
+              <span style={{ color: 'var(--ft-green)', fontWeight: 700 }}>—</span> Net trend · {sixMonths[0].label}–{sixMonths[5].label} {now.getFullYear()}
+            </span>
           </div>
 
-          <div className="stat-card">
-            <div className="stat-top">
-              <span>Monthly Income</span>
-              <div className="stat-icon income">↗</div>
-            </div>
-            <h2>{formatCurrency(totalIncome)}</h2>
-            <p>{monthLabel}</p>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-top">
-              <span>Monthly Spending</span>
-              <div className="stat-icon spending">↘</div>
-            </div>
-            <h2>{formatCurrency(monthlySpending)}</h2>
-            <p>{monthLabel}</p>
-          </div>
-
-          <div className="stat-card health">
-            <div className="stat-top">
-              <span>Health Score</span>
-              <div className="stat-icon health-icon">★</div>
-            </div>
-            <h2>{healthLoading ? '...' : healthData ? `${healthData.score}/100` : '—'}</h2>
-            <p className="health-text">{healthLoading ? 'Calculating...' : healthData?.statusLabel || 'Available'}</p>
-          </div>
-        </section>
-
-        <section className="dashboard-grid">
-          <div className="card spending-card">
-            <div className="card-header">
-              <div>
-                <h3>Monthly Spending</h3>
-                <p>Expenses recorded over the last six months</p>
-              </div>
-              <span>{formatCurrency(monthlySpending)} this month</span>
-            </div>
-
-            <div className="chart">
-              <div className="y-labels">
-                <span>{formatCurrency(chartMax)}</span>
-                <span>{formatCurrency(chartMax * 0.75)}</span>
-                <span>{formatCurrency(chartMax * 0.5)}</span>
-                <span>{formatCurrency(chartMax * 0.25)}</span>
-                <span>₹0</span>
-              </div>
-
-              <div className="chart-area">
-                <div className="grid-line"></div>
-                <div className="grid-line"></div>
-                <div className="grid-line"></div>
-                <div className="grid-line"></div>
-
-                <div className="bars">
-                  {monthlyMonths.map(month => (
-                    <div className="bar-group" key={month.key}>
-                      <div className={`bar${month.key === monthKey ? ' current' : ''}`} style={{ height: `${(month.spending / chartMax) * 100}%` }}></div>
-                      <span>{month.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Adapted Financial Health Score Section */}
-          <div className="card health-card">
-            <div className="health-card-header">
-              <div>
-                <h3>
-                  <span style={{ color: '#635bff' }}>✦</span> Financial Health Score
-                </h3>
-                <p>{monthLabel} • AI-Powered by Phi-4-mini</p>
-              </div>
-              <div className="health-header-actions">
-                <button
-                  className="score-refresh-btn"
-                  onClick={handleRecalculateHealth}
-                  disabled={recalculating}
-                  title="Recalculate health score with Phi-4-mini"
-                >
-                  {recalculating ? '⟳ Analyzing...' : '⟳ Recalculate'}
-                </button>
-              </div>
-            </div>
-
-            {healthLoading ? (
-              <div style={{ padding: '35px 20px', textAlign: 'center', color: '#8a92a1' }}>
-                <p>✦ Local Phi-4-mini is evaluating your financial health...</p>
-              </div>
-            ) : healthData ? (
-              <>
-                <div className="score-gauge-container">
-                  <div className="gauge-svg-wrap">
-                    <svg viewBox="0 0 120 120">
-                      <circle cx="60" cy="60" r="48" className="gauge-bg" />
-                      <circle
-                        cx="60"
-                        cy="60"
-                        r="48"
-                        className={`gauge-progress ${scoreBadgeClass}`}
-                        strokeDasharray={301.6}
-                        strokeDashoffset={301.6 - (Math.min(100, Math.max(0, healthData.score)) / 100) * 301.6}
-                      />
-                    </svg>
-                    <div className="gauge-center-text">
-                      <span className="gauge-number">{healthData.score}</span>
-                      <span className="gauge-total">/100</span>
-                    </div>
-                  </div>
-
-                  <div className="score-summary-meta">
-                    <span className={`health-status-badge ${scoreBadgeClass}`}>
-                      {healthData.statusLabel || (healthData.isProvisional ? 'Provisional' : 'Active')}
-                    </span>
-
-                    {healthData.scoreDelta !== null && healthData.scoreDelta !== undefined && (
-                      <span
-                        className={`score-delta-tag ${
-                          healthData.scoreDelta > 0
-                            ? 'positive'
-                            : healthData.scoreDelta < 0
-                            ? 'negative'
-                            : ''
-                        }`}
-                      >
-                        {healthData.scoreDelta > 0 ? `▲ +${healthData.scoreDelta} pts` : healthData.scoreDelta < 0 ? `▼ ${healthData.scoreDelta} pts` : '● Unchanged'} vs prior check
-                      </span>
-                    )}
-
-                    <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '4px' }}>
-                      Savings Rate:{' '}
-                      <strong>
-                        {healthData.metrics?.savingsRate !== null && healthData.metrics?.savingsRate !== undefined
-                          ? `${healthData.metrics.savingsRate.toFixed(1)}%`
-                          : '—'}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-
-                {healthData.isProvisional && (
-                  <div className="health-provisional-banner">
-                    ⓘ Provisional: {healthData.provisionalReason || 'Limited transaction history recorded so far. Add transactions to enhance accuracy.'}
-                  </div>
-                )}
-
-                {healthData.insights?.summary && (
-                  <div className="ai-explanation-box">
-                    <span className="ai-box-badge">✦ AI Interpretation</span>
-                    <p className="ai-explanation-text">{healthData.insights.summary}</p>
-                  </div>
-                )}
-
-                <div className="health-insights-section">
-                  {healthData.insights?.positiveHabits?.length > 0 && (
-                    <div className="insight-group positive">
-                      <div className="insight-group-title positive">✓ Positive Financial Habits</div>
-                      <ul className="insight-list">
-                        {healthData.insights.positiveHabits.map((habit, idx) => (
-                          <li key={idx}>{habit}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {healthData.insights?.areasForImprovement?.length > 0 && (
-                    <div className="insight-group improvement">
-                      <div className="insight-group-title improvement">! Areas for Improvement</div>
-                      <ul className="insight-list">
-                        {healthData.insights.areasForImprovement.map((area, idx) => (
-                          <li key={idx}>{area}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {healthData.insights?.recommendations?.length > 0 && (
-                    <div className="insight-group recommendation">
-                      <div className="insight-group-title recommendation">→ Actionable Recommendations</div>
-                      <ul className="insight-list">
-                        {healthData.insights.recommendations.map((rec, idx) => (
-                          <li key={idx}>{rec}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-
-                <div className="health-details">
-                  <div>
-                    <span>Income</span>
-                    <strong>{formatCurrency(totalIncome)}</strong>
-                  </div>
-                  <div>
-                    <span>Expenses</span>
-                    <strong>{formatCurrency(monthlySpending)}</strong>
-                  </div>
-                  <div>
-                    <span>Net Flow</span>
-                    <strong style={{ color: netFlow >= 0 ? '#10b981' : '#ef4444' }}>
-                      {formatCurrency(netFlow)}
-                    </strong>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div style={{ padding: '25px', textAlign: 'center', color: '#8a92a1' }}>
-                <p>Unable to load financial health score at this time.</p>
-              </div>
+          <svg viewBox="0 0 656 196" className="ft-chart-svg" role="img" aria-label="6-month net balance trend">
+            <defs>
+              <linearGradient id="ftDashArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#175c3e" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#175c3e" stopOpacity="0.01" />
+              </linearGradient>
+            </defs>
+            <line x1="0" y1="22" x2="640" y2="22" stroke="#e4e4dc" strokeWidth="1" />
+            <line x1="0" y1="70" x2="640" y2="70" stroke="#e4e4dc" strokeWidth="1" />
+            <line x1="0" y1="118" x2="640" y2="118" stroke="#e4e4dc" strokeWidth="1" />
+            <line x1="0" y1="165" x2="640" y2="165" stroke="#e4e4dc" strokeWidth="1" />
+            {area && <path d={area} fill="url(#ftDashArea)" />}
+            {line && (
+              <path
+                d={line}
+                fill="none"
+                stroke="#175c3e"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
             )}
-          </div>
-        </section>
-
-        <section className="bottom-grid">
-          <div className="card transactions-card">
-            <div className="card-header">
-              <div>
-                <h3>Recent Transactions</h3>
-                <p>Your latest financial activity</p>
-              </div>
-              <Link to="/transactions" className="view-btn">
-                View all →
-              </Link>
-            </div>
-
-            {transactions.slice(0, 3).map(transaction => {
-              const amount = Number(transaction.amount)
-              const date = toLocalDate(transaction.transaction_date)
-              return (
-                <div className="transaction" key={transaction.id}>
-                  <div className="transaction-icon">{amount >= 0 ? '↗' : '↘'}</div>
-                  <div className="transaction-info">
-                    <strong>{transaction.merchant_name || transaction.description || 'Transaction'}</strong>
-                    <span>{transaction.categories?.name || 'Uncategorized'} • {date.toLocaleDateString('en-IN')}</span>
-                  </div>
-                  <strong className={`amount ${amount >= 0 ? 'income-amount' : 'expense'}`}>
-                    {amount >= 0 ? '+' : '-'}{formatCurrency(Math.abs(amount))}
-                  </strong>
-                </div>
-              )
-            })}
-            {!loading && transactions.length === 0 && <p>No transactions recorded yet.</p>}
-          </div>
-
-          <div className="card budget-card">
-            <div className="card-header">
-              <div>
-                <h3>Top Spending Categories</h3>
-                <p>{monthLabel}</p>
-              </div>
-              <Link to="/transactions" className="view-btn">View transactions →</Link>
-            </div>
-
-            {topCategories.map(([name, amount]) => (
-              <div className="budget-item" key={name}>
-                <div className="budget-title">
-                  <span>{name}</span>
-                  <strong>{formatCurrency(amount)}</strong>
-                </div>
-                <div className="progress">
-                  <div style={{ width: `${Math.min((amount / monthlySpending) * 100, 100)}%` }}></div>
-                </div>
-                <span className="remaining">{monthlySpending ? `${Math.round((amount / monthlySpending) * 100)}% of monthly spending` : 'No spending recorded'}</span>
-              </div>
+            {lastCoord && (
+              <>
+                <line
+                  x1={lastCoord.x}
+                  y1={lastCoord.y}
+                  x2={lastCoord.x}
+                  y2={165}
+                  stroke="#b5b9b0"
+                  strokeWidth="1"
+                  strokeDasharray="3 3"
+                />
+                <circle cx={lastCoord.x} cy={lastCoord.y} r="4" fill="#175c3e" />
+              </>
+            )}
+            {coords.map((c, idx) => (
+              <text
+                key={c.label + idx}
+                x={idx === coords.length - 1 ? c.x - 16 : c.x}
+                y={188}
+                fill={idx === coords.length - 1 ? '#175c3e' : '#6b7068'}
+                fontSize="11"
+                fontWeight={idx === coords.length - 1 ? '600' : '400'}
+              >
+                {c.label}
+              </text>
             ))}
-            {!loading && topCategories.length === 0 && <p>No expenses recorded this month.</p>}
+          </svg>
+        </div>
+
+        <div className="ft-split-right">
+          <div className="ft-micro-label" style={{ paddingBottom: '12px', borderBottom: '1px solid var(--ft-rule-soft)' }}>
+            {monthLabel.toUpperCase()} / CASH FLOW
           </div>
-        </section>
-      {error && <p role="alert">{error}</p>}
+
+          <div className="ft-cashflow-row">
+            <div>
+              <div className="ft-cashflow-title">Monthly income</div>
+              <div className="ft-cashflow-sub">{monthLabel} deposits</div>
+            </div>
+            <div className="ft-cashflow-val green">{formatCurrency(totalIncome)}</div>
+          </div>
+
+          <div className="ft-cashflow-row">
+            <div>
+              <div className="ft-cashflow-title">Monthly expenses</div>
+              <div className="ft-cashflow-sub">
+                Across {expenseCategoryCount} {expenseCategoryCount === 1 ? 'category' : 'categories'}
+              </div>
+            </div>
+            <div className="ft-cashflow-val">{formatCurrency(monthlySpending)}</div>
+          </div>
+
+          <div className="ft-cashflow-row">
+            <div>
+              <div className="ft-cashflow-title">Net cash flow</div>
+              <div className="ft-cashflow-sub">{savingsRate}% savings rate</div>
+            </div>
+            <div className={netFlow >= 0 ? 'ft-cashflow-val green' : 'ft-cashflow-val'}>
+              {netFlow >= 0 ? `+${formatCurrency(netFlow)}` : `-${formatCurrency(netFlow)}`}
+            </div>
+          </div>
+
+          <div className="ft-health-block">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <span className="ft-micro-muted">FINANCIAL HEALTH</span>
+              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ft-green)' }}>
+                {healthData?.statusLabel || 'Calculating'}
+              </span>
+            </div>
+            <div className="ft-health-score-line">
+              <span className="ft-health-num">{healthData ? scoreValue : '—'}</span>
+              <span className="ft-health-denom">/ 100</span>
+            </div>
+            <div className="ft-progress-track">
+              <div
+                className="ft-progress-fill"
+                style={{ width: `${Math.min(100, Math.max(0, scoreValue))}%` }}
+              />
+            </div>
+            <p className="ft-progress-caption">
+              Based on savings rate, budget adherence, and spending volatility.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <hr className="ft-rule-strong" />
+
+      <section>
+        <div className="ft-section-head">
+          <h2>Recent transactions</h2>
+          <span style={{ fontSize: '12px', color: 'var(--ft-muted)' }}>{monthLabel}</span>
+        </div>
+
+        <div className="ft-table-wrap">
+          <table className="ft-table">
+            <thead>
+              <tr>
+                <th>Merchant</th>
+                <th>Date</th>
+                <th>Category</th>
+                <th>Account</th>
+                <th className="right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="ft-td-muted">Loading transactions...</td>
+                </tr>
+              ) : recentEntries.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="ft-td-muted">
+                    No transactions recorded yet. Add your first entry on the Transactions page.
+                  </td>
+                </tr>
+              ) : (
+                recentEntries.map((t) => {
+                  const amt = Number(t.amount)
+                  return (
+                    <tr key={t.id}>
+                      <td className="ft-td-primary">
+                        {t.merchant_name || t.description || 'Transaction'}
+                      </td>
+                      <td className="ft-td-muted">{formatDateLong(t.transaction_date)}</td>
+                      <td className="ft-td-muted">{t.categories?.name || 'Uncategorized'}</td>
+                      <td className="ft-td-muted">
+                        {accountMap[t.account_id] || 'Primary account'}
+                      </td>
+                      <td className={`right ${amt >= 0 ? 'ft-amt-pos' : 'ft-amt-neg'}`}>
+                        {amt >= 0 ? `+${formatCurrency(amt)}` : `-${formatCurrency(amt)}`}
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="ft-table-footer">
+          <span>
+            {recentEntries.length} most recent {recentEntries.length === 1 ? 'entry' : 'entries'}
+          </span>
+          <Link to="/transactions" className="ft-link-action">
+            View all transactions →
+          </Link>
+        </div>
+      </section>
     </div>
   )
 }

@@ -1,4 +1,3 @@
-import '../App.css'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiRequest } from '../api'
@@ -13,10 +12,17 @@ function toGoalView(goal) {
   }
 }
 
-function formatDate(value) {
+function formatDateShort(value) {
   if (!value) return 'No target date'
   const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, month - 1, day).toLocaleDateString('en-IN')
+  return new Date(year, month - 1, day).toLocaleDateString('en-IN', {
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+function formatCurrency(value) {
+  return `₹${Math.abs(Number(value || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
 }
 
 function SavingsGoals() {
@@ -24,6 +30,14 @@ function SavingsGoals() {
   const [goals, setGoals] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [showForm, setShowForm] = useState(false)
+
+  const [newGoal, setNewGoal] = useState({
+    name: '',
+    target: '',
+    current: '',
+    date: '',
+  })
 
   useEffect(() => {
     if (!localStorage.getItem('token')) {
@@ -32,45 +46,29 @@ function SavingsGoals() {
     }
 
     apiRequest('/savings-goals')
-      .then(storedGoals => setGoals(storedGoals.map(toGoalView)))
-      .catch(requestError => setError(requestError.message))
+      .then((storedGoals) => setGoals((storedGoals || []).map(toGoalView)))
+      .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false))
   }, [navigate])
 
-  const [showForm, setShowForm] = useState(false)
-
-  const [newGoal, setNewGoal] = useState({
-    name: '',
-    target: '',
-    current: '',
-    date: ''
-  })
-
-  const totalTarget = goals.reduce(
-    (sum, goal) => sum + goal.target,
-    0
-  )
-
-  const totalSaved = goals.reduce(
-    (sum, goal) => sum + goal.current,
-    0
-  )
-
-  const totalRemaining = totalTarget - totalSaved
+  const totalTarget = goals.reduce((sum, g) => sum + g.target, 0)
+  const totalSaved = goals.reduce((sum, g) => sum + g.current, 0)
+  const totalRemaining = Math.max(0, totalTarget - totalSaved)
+  const remainingPct = totalTarget ? Math.round((totalRemaining / totalTarget) * 100) : 0
 
   async function addGoal(e) {
-  e.preventDefault()
-  setError('')
+    e.preventDefault()
+    setError('')
 
-  if (!newGoal.name || !newGoal.target) {
-    setError('Enter a goal name and target amount.')
-    return
-  }
+    if (!newGoal.name || !newGoal.target) {
+      setError('Enter a goal name and target amount.')
+      return
+    }
 
-  if (Number(newGoal.target) <= 0 || Number(newGoal.current || 0) < 0) {
-    setError('Enter a positive target and a non-negative saved amount.')
-    return
-  }
+    if (Number(newGoal.target) <= 0 || Number(newGoal.current || 0) < 0) {
+      setError('Enter a positive target and a non-negative saved amount.')
+      return
+    }
 
     try {
       const goal = await apiRequest('/savings-goals', {
@@ -82,7 +80,7 @@ function SavingsGoals() {
           target_date: newGoal.date || null,
         }),
       })
-      setGoals(current => [...current, toGoalView(goal)])
+      setGoals((current) => [...current, toGoalView(goal)])
       setNewGoal({ name: '', target: '', current: '', date: '' })
       setShowForm(false)
     } catch (requestError) {
@@ -94,203 +92,166 @@ function SavingsGoals() {
     setError('')
     try {
       await apiRequest(`/savings-goals/${id}`, { method: 'DELETE' })
-      setGoals(current => current.filter(goal => goal.id !== id))
+      setGoals((current) => current.filter((g) => g.id !== id))
     } catch (requestError) {
       setError(requestError.message)
     }
   }
 
   return (
-    <div className="page">
-      <div className="page-header">
+    <div>
+      <header className="ft-page-head">
         <div>
           <h1>Savings Goals</h1>
-          <p>Track your progress towards your financial goals.</p>
+          <p>Track the milestones you&apos;re saving towards.</p>
         </div>
-
-        <button
-          className="primary-btn"
-          onClick={() => setShowForm(!showForm)}
-        >
-          + Add Goal
-        </button>
-      </div>
-
-      <div className="goal-summary">
-        <div className="summary-card">
-          <span>Total Goals</span>
-          <strong>{goals.length}</strong>
+        <div className="ft-head-right">
+          <button type="button" className="ft-btn" onClick={() => setShowForm(!showForm)}>
+            {showForm ? 'Close form' : '+ New goal'}
+          </button>
         </div>
+      </header>
 
-        <div className="summary-card">
-          <span>Total Target</span>
-          <strong>
-            ₹{totalTarget.toLocaleString('en-IN')}
-          </strong>
+      <section className="ft-kpi-strip cols-3">
+        <div className="ft-kpi-cell">
+          <span className="ft-micro-label">TOTAL SAVED</span>
+          <div className="ft-kpi-value green">{formatCurrency(totalSaved)}</div>
+          <div className="ft-kpi-sub">
+            Contributed across {goals.length} {goals.length === 1 ? 'goal' : 'goals'}
+          </div>
         </div>
-
-        <div className="summary-card">
-          <span>Total Saved</span>
-          <strong className="income-text">
-            ₹{totalSaved.toLocaleString('en-IN')}
-          </strong>
+        <div className="ft-kpi-cell">
+          <span className="ft-micro-muted">COMBINED TARGET</span>
+          <div className="ft-kpi-value">{formatCurrency(totalTarget)}</div>
+          <div className="ft-kpi-sub">Across active goals</div>
         </div>
-
-        <div className="summary-card">
-          <span>Remaining</span>
-          <strong>
-            ₹{totalRemaining.toLocaleString('en-IN')}
-          </strong>
+        <div className="ft-kpi-cell">
+          <span className="ft-micro-muted">STILL TO SAVE</span>
+          <div className="ft-kpi-value">{formatCurrency(totalRemaining)}</div>
+          <div className="ft-kpi-sub">About {remainingPct}% of combined target</div>
         </div>
-      </div>
+      </section>
 
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="ft-error">{error}</p>}
 
       {showForm && (
-        <form className="goal-form" onSubmit={addGoal}>
-          <h3>Create New Savings Goal</h3>
-
-          <div className="form-grid">
-            <div>
-              <label>Goal Name</label>
+        <form className="ft-inline-form" onSubmit={addGoal}>
+          <h3>Create new savings goal</h3>
+          <div className="ft-form-grid">
+            <div className="ft-field">
+              <label>Goal name</label>
               <input
                 type="text"
-                placeholder="e.g. New Phone"
+                className="ft-input"
+                placeholder="e.g. Emergency fund"
                 value={newGoal.name}
-                onChange={e =>
-                  setNewGoal({
-                    ...newGoal,
-                    name: e.target.value
-                  })
-                }
+                onChange={(e) => setNewGoal({ ...newGoal, name: e.target.value })}
               />
             </div>
-
-            <div>
-              <label>Target Amount</label>
+            <div className="ft-field">
+              <label>Target amount (₹)</label>
               <input
                 type="number"
-                placeholder="Enter target amount"
+                className="ft-input"
+                placeholder="100000"
                 value={newGoal.target}
-                onChange={e =>
-                  setNewGoal({
-                    ...newGoal,
-                    target: e.target.value
-                  })
-                }
+                onChange={(e) => setNewGoal({ ...newGoal, target: e.target.value })}
               />
             </div>
-
-            <div>
-              <label>Current Savings</label>
+            <div className="ft-field">
+              <label>Current savings (₹)</label>
               <input
                 type="number"
-                placeholder="Already saved"
+                className="ft-input"
+                placeholder="0"
                 value={newGoal.current}
-                onChange={e =>
-                  setNewGoal({
-                    ...newGoal,
-                    current: e.target.value
-                  })
-                }
+                onChange={(e) => setNewGoal({ ...newGoal, current: e.target.value })}
               />
             </div>
-
-            <div>
-              <label>Target Date</label>
+            <div className="ft-field">
+              <label>Target date</label>
               <input
                 type="date"
+                className="ft-input"
                 value={newGoal.date}
-                onChange={e =>
-                  setNewGoal({
-                    ...newGoal,
-                    date: e.target.value
-                  })
-                }
+                onChange={(e) => setNewGoal({ ...newGoal, date: e.target.value })}
               />
             </div>
           </div>
-
-          <div className="form-actions">
-  <button className="primary-btn" type="submit">
-    Add Goal
-  </button>
-
-  <button
-    type="button"
-    className="cancel-btn"
-    onClick={() => setShowForm(false)}
-  >
-    Cancel
-  </button>
-</div>
+          <div className="ft-form-actions">
+            <button type="submit" className="ft-btn">Save goal</button>
+            <button type="button" className="ft-btn-outline" onClick={() => setShowForm(false)}>
+              Cancel
+            </button>
+          </div>
         </form>
       )}
 
-      <div className="goals-grid">
-        {goals.map(goal => {
-          const percentage = Math.min(
-            Math.round((goal.current / goal.target) * 100),
-            100
-          )
+      <hr className="ft-rule-strong" />
 
-          const remaining = Math.max(
-            goal.target - goal.current,
-            0
-          )
+      <section>
+        <div className="ft-section-head">
+          <h2>Active goals</h2>
+        </div>
 
-          return (
-            <div className="goal-card" key={goal.id}>
-              <div className="goal-card-header">
-                <div className="goal-icon">
-                  ◎
-                </div>
-
-                <button
-                  className="delete-btn"
-                  onClick={() => deleteGoal(goal.id)}
-                >
-                  Delete
-                </button>
-              </div>
-
-              <h3>{goal.name}</h3>
-
-              <p className="goal-date">
-                Target date: {formatDate(goal.date)}
-              </p>
-
-              <div className="goal-amount">
-                <strong>
-                  ₹{goal.current.toLocaleString('en-IN')}
-                </strong>
-
-                <span>
-                  of ₹{goal.target.toLocaleString('en-IN')}
-                </span>
-              </div>
-
-              <div className="progress goal-progress">
-                <div
-                  style={{
-                    width: `${percentage}%`
-                  }}
-                ></div>
-              </div>
-
-              <div className="goal-footer">
-                <strong>{percentage}% complete</strong>
-
-                <span>
-                  ₹{remaining.toLocaleString('en-IN')} left
-                </span>
-              </div>
-            </div>
-          )
-        })}
-        {!loading && goals.length === 0 && <p>No savings goals recorded for this account.</p>}
-        {loading && <p>Loading savings goals...</p>}
-      </div>
+        <div className="ft-table-wrap">
+          <table className="ft-table">
+            <thead>
+              <tr>
+                <th>Goal</th>
+                <th>Saved</th>
+                <th>Target</th>
+                <th style={{ width: '30%' }}>Progress</th>
+                <th className="right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="ft-td-muted">Loading goals...</td>
+                </tr>
+              ) : goals.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="ft-td-muted">
+                    No savings goals yet. Click &ldquo;+ New goal&rdquo; to start tracking one.
+                  </td>
+                </tr>
+              ) : (
+                goals.map((goal, idx) => {
+                  const pct = goal.target ? Math.min(100, Math.round((goal.current / goal.target) * 100)) : 0
+                  return (
+                    <tr key={goal.id}>
+                      <td className="ft-td-primary">
+                        {goal.name}
+                        <span className="ft-td-sub">
+                          Goal {String(idx + 1).padStart(2, '0')} · Target {formatDateShort(goal.date)}
+                        </span>
+                      </td>
+                      <td className="ft-td-muted">{formatCurrency(goal.current)}</td>
+                      <td className="ft-td-muted">{formatCurrency(goal.target)}</td>
+                      <td>
+                        <div className="ft-progress-track">
+                          <div className="ft-progress-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="ft-progress-caption">{pct}% funded</div>
+                      </td>
+                      <td className="right">
+                        <button
+                          type="button"
+                          className="ft-link-danger"
+                          onClick={() => deleteGoal(goal.id)}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   )
 }
