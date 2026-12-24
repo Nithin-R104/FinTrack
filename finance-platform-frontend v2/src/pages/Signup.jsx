@@ -1,34 +1,39 @@
-import '../App.css'
 import { Link, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 
-function AuthPreviewChart() {
+function NetWorthPreviewChart() {
   return (
-    <svg
-      viewBox="0 0 420 110"
-      className="editorial-auth-chart"
-      role="img"
-      aria-label="Sample balance trend"
-    >
+    <svg viewBox="0 0 460 150" className="ft-chart-svg" role="img" aria-label="Sample net worth trend">
       <defs>
         <linearGradient id="ftSignupArea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#166534" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#166534" stopOpacity="0.01" />
+          <stop offset="0%" stopColor="#175c3e" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#175c3e" stopOpacity="0.01" />
         </linearGradient>
       </defs>
-      <line x1="0" y1="95" x2="420" y2="95" stroke="#e4e2dc" strokeWidth="1" />
+      <line x1="0" y1="18" x2="460" y2="18" stroke="#e4e4dc" strokeWidth="1" />
+      <line x1="0" y1="50" x2="460" y2="50" stroke="#e4e4dc" strokeWidth="1" />
+      <line x1="0" y1="82" x2="460" y2="82" stroke="#e4e4dc" strokeWidth="1" />
+      <line x1="0" y1="114" x2="460" y2="114" stroke="#e4e4dc" strokeWidth="1" />
       <path
-        d="M0,86 C40,82 65,70 105,74 C145,78 175,54 215,58 C255,62 285,38 330,40 C370,42 395,22 420,16 L420,95 L0,95 Z"
+        d="M0,104 C35,102 52,88 86,92 C122,96 146,66 184,72 C222,78 248,54 286,58 C320,62 338,76 364,58 C392,40 416,38 452,18 L452,114 L0,114 Z"
         fill="url(#ftSignupArea)"
       />
       <path
-        d="M0,86 C40,82 65,70 105,74 C145,78 175,54 215,58 C255,62 285,38 330,40 C370,42 395,22 420,16"
+        d="M0,104 C35,102 52,88 86,92 C122,96 146,66 184,72 C222,78 248,54 286,58 C320,62 338,76 364,58 C392,40 416,38 452,18"
         fill="none"
-        stroke="#166534"
-        strokeWidth="2"
+        stroke="#175c3e"
+        strokeWidth="1.8"
         strokeLinecap="round"
       />
+      <line x1="452" y1="18" x2="452" y2="114" stroke="#b5b9b0" strokeWidth="1" strokeDasharray="3 3" />
+      <circle cx="452" cy="18" r="3.5" fill="#175c3e" />
+      <text x="0" y="138" fill="#6b7068" fontSize="10.5">May</text>
+      <text x="90" y="138" fill="#6b7068" fontSize="10.5">Jun</text>
+      <text x="180" y="138" fill="#6b7068" fontSize="10.5">Jul</text>
+      <text x="270" y="138" fill="#6b7068" fontSize="10.5">Aug</text>
+      <text x="360" y="138" fill="#6b7068" fontSize="10.5">Sep</text>
+      <text x="440" y="138" fill="#175c3e" fontSize="10.5" fontWeight="600">Oct</text>
     </svg>
   )
 }
@@ -70,115 +75,133 @@ function Signup() {
   }
 
   return (
-    <div className="editorial-auth-page">
-      <div className="editorial-auth-shell">
-        <div className="editorial-auth-brand">
-          <span className="editorial-brand-mark" aria-hidden="true">₹</span>
-          <span className="editorial-brand-name">FinTrack</span>
+    <div className="ft-auth-page">
+      <header className="ft-topbar">
+        <div className="ft-topbar-inner">
+          <Link to="/login" className="ft-brand">
+            <span className="ft-brand-mark" aria-hidden="true">₹</span>
+            <span className="ft-brand-text">FinTrack</span>
+          </Link>
+          <div className="ft-topbar-right">
+            <span className="ft-workspace-label" style={{ letterSpacing: '0.08em', fontSize: '10.5px', fontWeight: 600 }}>
+              PERSONAL FINANCE
+            </span>
+            <Link to="/login" className="ft-logout-link">
+              Log in ↗
+            </Link>
+          </div>
         </div>
+      </header>
 
-        <div className="editorial-auth-grid">
-          <section className="editorial-auth-pitch">
-            <h1 className="editorial-auth-headline">
+      <main className="ft-auth-body">
+        <div className="ft-auth-grid">
+          <section className="ft-auth-left">
+            <span className="ft-micro-label">PERSONAL FINANCE</span>
+            <h1 className="ft-auth-headline">
               Know where your
               <br />
               money goes.
             </h1>
-            <p className="editorial-auth-sub">
-              Track accounts, budgets, savings goals, and AI-guided insights in
-              one calm personal ledger.
+            <p style={{ margin: '0 0 22px', color: 'var(--ft-muted)', fontSize: '14px' }}>
+              See what you spend, set a budget, and save for what matters.
             </p>
+            <hr className="ft-rule-strong" style={{ margin: '0 0 20px' }} />
 
-            <div className="editorial-auth-metric">
-              <span className="editorial-micro-label">NET BALANCE</span>
-              <div className="editorial-auth-amount">₹2,14,850</div>
-              <AuthPreviewChart />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <div>
+                <span className="ft-micro-label">TOTAL NET WORTH</span>
+                <div style={{ fontSize: '34px', fontWeight: 500, letterSpacing: '-0.03em', margin: '6px 0 14px' }}>
+                  ₹2,14,850
+                </div>
+              </div>
+              <span className="ft-micro-muted">ILLUSTRATIVE DATA</span>
             </div>
 
-            <div className="editorial-auth-points">
-              <span>Double-entry ledger</span>
-              <span>·</span>
-              <span>Category budgets</span>
-              <span>·</span>
-              <span>AI advisor</span>
+            <NetWorthPreviewChart />
+
+            <hr className="ft-rule" style={{ margin: '14px 0 12px' }} />
+            <div className="ft-micro-muted" style={{ fontSize: '10px', letterSpacing: '0.09em' }}>
+              TRACK SPENDING &nbsp;/&nbsp; SET BUDGETS &nbsp;/&nbsp; SAVE TOWARDS GOALS
             </div>
           </section>
 
-          <section className="editorial-auth-form-col">
-            <div className="editorial-auth-form-wrap">
-              <h2>Create your account</h2>
-              <p className="editorial-auth-form-sub">
-                Start managing your personal finances in seconds.
-              </p>
+          <section className="ft-auth-right">
+            <span className="ft-micro-label">GET STARTED</span>
+            <h2 className="ft-auth-form-title">Create your account</h2>
+            <p style={{ margin: '0 0 18px', color: 'var(--ft-muted)', fontSize: '13.5px' }}>
+              Start tracking your finances with FinTrack.
+            </p>
+            <hr className="ft-rule-strong" style={{ margin: '0 0 4px' }} />
 
-              <form onSubmit={handleSignup} className="editorial-form">
-                <div className="editorial-field">
-                  <label htmlFor="signup-name">Full name</label>
-                  <input
-                    id="signup-name"
-                    type="text"
-                    placeholder="Aditya Rajesh"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
-
-                <div className="editorial-field">
-                  <label htmlFor="signup-email">Email address</label>
-                  <input
-                    id="signup-email"
-                    type="email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-
-                <div className="editorial-field">
-                  <label htmlFor="signup-password">Password</label>
-                  <input
-                    id="signup-password"
-                    type="password"
-                    placeholder="Create a password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-
-                <div className="editorial-field">
-                  <label htmlFor="signup-confirm">Confirm password</label>
-                  <input
-                    id="signup-confirm"
-                    type="password"
-                    placeholder="Confirm your password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
-                </div>
-
-                {error && (
-                  <p role="alert" className="editorial-form-error">
-                    {error}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  className="editorial-primary-btn"
-                  disabled={loading}
-                >
-                  {loading ? 'Creating account...' : 'Create account'}
-                </button>
-              </form>
-
-              <div className="editorial-auth-footer">
-                <span>Already have an account?</span>
-                <Link to="/login">Sign in</Link>
+            <form onSubmit={handleSignup} className="ft-auth-form">
+              <div className="ft-field">
+                <label htmlFor="signup-name">Full name</label>
+                <input
+                  id="signup-name"
+                  type="text"
+                  className="ft-input"
+                  placeholder="Enter your full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
               </div>
+
+              <div className="ft-field">
+                <label htmlFor="signup-email">Email address</label>
+                <input
+                  id="signup-email"
+                  type="email"
+                  className="ft-input"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+
+              <div className="ft-field">
+                <label htmlFor="signup-password">Password</label>
+                <input
+                  id="signup-password"
+                  type="password"
+                  className="ft-input"
+                  placeholder="Create a password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+
+              <div className="ft-field">
+                <label htmlFor="signup-confirm">Confirm password</label>
+                <input
+                  id="signup-confirm"
+                  type="password"
+                  className="ft-input"
+                  placeholder="Enter your password again"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </div>
+
+              {error && (
+                <p role="alert" className="ft-error" style={{ margin: 0 }}>
+                  {error}
+                </p>
+              )}
+
+              <button type="submit" className="ft-btn" disabled={loading}>
+                {loading ? 'Creating account...' : 'Create account →'}
+              </button>
+            </form>
+
+            <div style={{ marginTop: '18px', fontSize: '12.5px', color: 'var(--ft-muted)' }}>
+              Already have an account?{' '}
+              <Link to="/login" className="ft-link-action">
+                Log in
+              </Link>
             </div>
           </section>
         </div>
-      </div>
+      </main>
     </div>
   )
 }

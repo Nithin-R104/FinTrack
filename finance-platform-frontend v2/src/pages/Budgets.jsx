@@ -1,4 +1,3 @@
-import '../App.css'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiRequest } from '../api'
@@ -10,8 +9,8 @@ function monthStart() {
   return date.toISOString().slice(0, 10)
 }
 
-function currentMonthLabel() {
-  return new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+function formatCurrency(value) {
+  return `₹${Math.abs(Number(value || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
 }
 
 function Budgets() {
@@ -20,6 +19,8 @@ function Budgets() {
   const [transactions, setTransactions] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [showForm, setShowForm] = useState(false)
+  const [newBudget, setNewBudget] = useState({ category: 'Food & Dining', limit: '' })
 
   useEffect(() => {
     if (!localStorage.getItem('token')) {
@@ -29,53 +30,42 @@ function Budgets() {
 
     Promise.all([apiRequest('/budgets'), apiRequest('/transactions')])
       .then(([storedBudgets, storedTransactions]) => {
-        setBudgets(storedBudgets)
-        setTransactions(storedTransactions)
+        setBudgets(storedBudgets || [])
+        setTransactions(storedTransactions || [])
       })
-      .catch(requestError => setError(requestError.message))
+      .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false))
   }, [navigate])
-
-  const [showForm, setShowForm] = useState(false)
-
-  const [newBudget, setNewBudget] = useState({
-    category: 'Food & Dining',
-    limit: ''
-  })
 
   function getSpent(budget) {
     const now = new Date()
     return transactions
-      .filter(transaction => {
-        const date = new Date(`${String(transaction.transaction_date).slice(0, 10)}T00:00:00`)
+      .filter((t) => {
+        const date = new Date(`${String(t.transaction_date).slice(0, 10)}T00:00:00`)
         const sameCategory = budget.category_id
-          ? transaction.category_id === budget.category_id
-          : transaction.categories?.name === budget.categories?.name
-        return sameCategory && date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && Number(transaction.amount) < 0
+          ? t.category_id === budget.category_id
+          : t.categories?.name === budget.categories?.name
+        return (
+          sameCategory &&
+          date.getFullYear() === now.getFullYear() &&
+          date.getMonth() === now.getMonth() &&
+          Number(t.amount) < 0
+        )
       })
-      .reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount)), 0)
+      .reduce((sum, t) => sum + Math.abs(Number(t.amount)), 0)
   }
 
-  const totalBudget = budgets.reduce(
-    (sum, budget) => sum + Number(budget.amount_limit),
-    0
-  )
-
-  const totalSpent = budgets.reduce(
-    (sum, budget) => sum + getSpent(budget),
-    0
-  )
-
-  const remaining = totalBudget - totalSpent
-
+  const totalBudget = budgets.reduce((sum, b) => sum + Number(b.amount_limit), 0)
+  const totalSpent = budgets.reduce((sum, b) => sum + getSpent(b), 0)
+  const remaining = Math.max(0, totalBudget - totalSpent)
   const overallPercentage = totalBudget ? Math.round((totalSpent / totalBudget) * 100) : 0
 
   async function addBudget(e) {
-  e.preventDefault()
-  setError('')
+    e.preventDefault()
+    setError('')
 
-    if (!newBudget.limit) {
-      setError('Enter a monthly limit.')
+    if (!newBudget.limit || Number(newBudget.limit) <= 0) {
+      setError('Enter a valid monthly limit.')
       return
     }
 
@@ -89,7 +79,7 @@ function Budgets() {
           start_date: monthStart(),
         }),
       })
-      setBudgets(current => [...current, budget])
+      setBudgets((current) => [...current, budget])
       setNewBudget({ category: 'Food & Dining', limit: '' })
       setShowForm(false)
     } catch (requestError) {
@@ -101,220 +91,174 @@ function Budgets() {
     setError('')
     try {
       await apiRequest(`/budgets/${id}`, { method: 'DELETE' })
-      setBudgets(current => current.filter(budget => budget.id !== id))
+      setBudgets((current) => current.filter((b) => b.id !== id))
     } catch (requestError) {
       setError(requestError.message)
     }
   }
 
+  const now = new Date()
+  const monthUpper = now.toLocaleDateString('en-IN', { month: 'long' }).toUpperCase()
+  const monthShortUpper = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }).toUpperCase()
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+
   return (
-    <div className="page">
-      <div className="page-header">
+    <div>
+      <header className="ft-page-head">
         <div>
           <h1>Budgets</h1>
-          <p>Manage your spending limits for {currentMonthLabel()}.</p>
+          <p>Set category limits and see what&apos;s left to spend.</p>
+        </div>
+        <div className="ft-head-right">
+          <button type="button" className="ft-btn" onClick={() => setShowForm(!showForm)}>
+            {showForm ? 'Close form' : '+ New budget'}
+          </button>
+        </div>
+      </header>
+
+      <section className="ft-split">
+        <div className="ft-split-left">
+          <span className="ft-micro-muted">MONTHLY BUDGET · {monthUpper}</span>
+          <div className="ft-hero-amount" style={{ fontSize: '42px', margin: '10px 0 8px' }}>
+            {formatCurrency(totalSpent)} / {formatCurrency(totalBudget)}
+          </div>
+          <div className="ft-kpi-sub">
+            {formatCurrency(remaining)} left across {budgets.length} {budgets.length === 1 ? 'category' : 'categories'}
+          </div>
         </div>
 
-        <button
-          className="primary-btn"
-          onClick={() => setShowForm(!showForm)}
-        >
-          + Add Budget
-        </button>
-      </div>
-
-      <div className="budget-summary">
-        <div className="summary-card">
-          <span>Total Budget</span>
-          <strong>
-            ₹{totalBudget.toLocaleString('en-IN')}
-          </strong>
+        <div className="ft-split-right">
+          <span className="ft-micro-label">BUDGET USED</span>
+          <div style={{ fontSize: '34px', fontWeight: 600, margin: '8px 0 12px', letterSpacing: '-0.02em' }}>
+            {overallPercentage}%
+          </div>
+          <div className="ft-progress-track">
+            <div
+              className={`ft-progress-fill ${overallPercentage >= 100 ? 'over' : ''}`}
+              style={{ width: `${Math.min(100, overallPercentage)}%` }}
+            />
+          </div>
+          <div className="ft-progress-caption">
+            01–{lastDay} {monthShortUpper}
+          </div>
         </div>
+      </section>
 
-        <div className="summary-card">
-          <span>Total Spent</span>
-          <strong className="expense-text">
-            ₹{totalSpent.toLocaleString('en-IN')}
-          </strong>
-        </div>
-
-        <div className="summary-card">
-          <span>Remaining</span>
-          <strong className="income-text">
-            ₹{remaining.toLocaleString('en-IN')}
-          </strong>
-        </div>
-
-        <div className="summary-card">
-          <span>Budget Used</span>
-          <strong>{overallPercentage}%</strong>
-        </div>
-      </div>
-
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="ft-error" style={{ marginTop: '18px' }}>{error}</p>}
 
       {showForm && (
-        <form className="budget-form" onSubmit={addBudget}>
-          <h3>Create New Budget</h3>
-
-          <div className="form-grid">
-            <div>
+        <form className="ft-inline-form" onSubmit={addBudget} style={{ marginTop: '18px' }}>
+          <h3>Create new budget</h3>
+          <div className="ft-form-grid">
+            <div className="ft-field">
               <label>Category</label>
-
               <select
+                className="ft-select"
                 value={newBudget.category}
-                onChange={e =>
-                  setNewBudget({
-                    ...newBudget,
-                    category: e.target.value
-                  })
-                }
+                onChange={(e) => setNewBudget({ ...newBudget, category: e.target.value })}
               >
                 <option>Food & Dining</option>
+                <option>Housing</option>
+                <option>Groceries</option>
                 <option>Shopping</option>
                 <option>Transport</option>
                 <option>Entertainment</option>
+                <option>Utilities</option>
                 <option>Bills</option>
                 <option>Healthcare</option>
                 <option>Education</option>
               </select>
             </div>
-
-            <div>
-              <label>Monthly Limit</label>
-
+            <div className="ft-field">
+              <label>Monthly limit (₹)</label>
               <input
                 type="number"
-                placeholder="Enter budget amount"
+                className="ft-input"
+                placeholder="10000"
                 value={newBudget.limit}
-                onChange={e =>
-                  setNewBudget({
-                    ...newBudget,
-                    limit: e.target.value
-                  })
-                }
+                onChange={(e) => setNewBudget({ ...newBudget, limit: e.target.value })}
               />
             </div>
           </div>
-
-          <div className="form-actions">
-  <button className="primary-btn" type="submit">
-    Add Budget
-  </button>
-
-  <button
-    type="button"
-    className="cancel-btn"
-    onClick={() => setShowForm(false)}
-  >
-    Cancel
-  </button>
-</div>
+          <div className="ft-form-actions">
+            <button type="submit" className="ft-btn">Save budget</button>
+            <button type="button" className="ft-btn-outline" onClick={() => setShowForm(false)}>
+              Cancel
+            </button>
+          </div>
         </form>
       )}
 
-      <div className="budget-overview-card">
-        <div className="budget-overview-header">
-          <div>
-            <h3>Monthly Budget Overview</h3>
-            <p>{currentMonthLabel()}</p>
-          </div>
+      <hr className="ft-rule-strong" />
 
-          <strong>{overallPercentage}% used</strong>
+      <section>
+        <div className="ft-section-head">
+          <h2>Category budgets</h2>
         </div>
 
-        <div className="large-progress">
-          <div
-            style={{
-              width: `${Math.min(overallPercentage, 100)}%`
-            }}
-          ></div>
+        <div className="ft-table-wrap">
+          <table className="ft-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Spent</th>
+                <th>Limit</th>
+                <th style={{ width: '32%' }}>Usage</th>
+                <th className="right">Remaining</th>
+                <th className="right" style={{ width: '70px' }}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="ft-td-muted">Loading budgets...</td>
+                </tr>
+              ) : budgets.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="ft-td-muted">
+                    No budgets configured yet. Click &ldquo;+ New budget&rdquo; to set a monthly limit.
+                  </td>
+                </tr>
+              ) : (
+                budgets.map((budget) => {
+                  const spent = getSpent(budget)
+                  const limit = Number(budget.amount_limit)
+                  const pct = limit ? Math.round((spent / limit) * 100) : 0
+                  const left = Math.max(0, limit - spent)
+                  return (
+                    <tr key={budget.id}>
+                      <td className="ft-td-primary">
+                        {budget.categories?.name || 'Uncategorized'}
+                      </td>
+                      <td className="ft-td-muted">{formatCurrency(spent)}</td>
+                      <td className="ft-td-muted">{formatCurrency(limit)}</td>
+                      <td>
+                        <div className="ft-progress-track">
+                          <div
+                            className={`ft-progress-fill ${pct >= 100 ? 'over' : ''}`}
+                            style={{ width: `${Math.min(100, pct)}%` }}
+                          />
+                        </div>
+                        <div className="ft-progress-caption">{pct}% used</div>
+                      </td>
+                      <td className="right ft-td-primary">{formatCurrency(left)}</td>
+                      <td className="right">
+                        <button
+                          type="button"
+                          className="ft-link-danger"
+                          onClick={() => deleteBudget(budget.id)}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-
-        <div className="budget-overview-details">
-          <span>
-            ₹{totalSpent.toLocaleString('en-IN')} spent
-          </span>
-
-          <span>
-            ₹{remaining.toLocaleString('en-IN')} remaining
-          </span>
-        </div>
-      </div>
-
-      <div className="budget-grid">
-        {budgets.map(budget => {
-          const spent = getSpent(budget)
-          const limit = Number(budget.amount_limit)
-          const percentage = limit ? Math.round((spent / limit) * 100) : 0
-
-          const isOverBudget = percentage >= 100
-          const isWarning = percentage >= 80 && percentage < 100
-
-          return (
-            <div className="budget-box" key={budget.id}>
-              <div className="budget-box-header">
-                <div>
-                  <h3>{budget.categories?.name || 'Uncategorized'}</h3>
-                  <span>Monthly budget</span>
-                </div>
-
-                <button
-                  className="delete-btn"
-                  onClick={() => deleteBudget(budget.id)}
-                >
-                  Delete
-                </button>
-              </div>
-
-              <div className="budget-amounts">
-                <strong>₹{spent.toLocaleString('en-IN')}</strong>
-
-                <span>
-                  of ₹{limit.toLocaleString('en-IN')}
-                </span>
-              </div>
-
-              <div className="progress budget-progress">
-                <div
-                  style={{
-                    width: `${Math.min(percentage, 100)}%`
-                  }}
-                  className={
-                    isOverBudget
-                      ? 'progress-danger'
-                      : isWarning
-                      ? 'progress-warning'
-                      : ''
-                  }
-                ></div>
-              </div>
-
-              <div className="budget-footer">
-                <span
-                  className={
-                    isOverBudget
-                      ? 'budget-danger'
-                      : isWarning
-                      ? 'budget-warning'
-                      : 'budget-good'
-                  }
-                >
-                  {isOverBudget
-                    ? 'Over budget'
-                    : isWarning
-                    ? 'Almost reached'
-                    : 'On track'}
-                </span>
-
-                <span>{percentage}% used</span>
-              </div>
-            </div>
-          )
-        })}
-        {!loading && budgets.length === 0 && <p>No budgets recorded for this account.</p>}
-        {loading && <p>Loading budgets...</p>}
-      </div>
+      </section>
     </div>
   )
 }

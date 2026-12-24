@@ -3,10 +3,10 @@ import { Sidebar } from './Sidebar'
 
 export function AppLayout() {
   return (
-    <div className="app editorial-app">
+    <div className="ft-shell">
       <Sidebar />
-      <main className="main editorial-main">
-        <div className="editorial-container">
+      <main className="ft-main">
+        <div className="ft-container">
           <Outlet />
         </div>
       </main>
