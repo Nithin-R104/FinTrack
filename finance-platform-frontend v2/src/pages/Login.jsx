@@ -3,6 +3,36 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 
+function AuthPreviewChart() {
+  return (
+    <svg
+      viewBox="0 0 420 110"
+      className="editorial-auth-chart"
+      role="img"
+      aria-label="Sample balance trend"
+    >
+      <defs>
+        <linearGradient id="ftAuthArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#166534" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#166534" stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+      <line x1="0" y1="95" x2="420" y2="95" stroke="#e4e2dc" strokeWidth="1" />
+      <path
+        d="M0,86 C40,82 65,70 105,74 C145,78 175,54 215,58 C255,62 285,38 330,40 C370,42 395,22 420,16 L420,95 L0,95 Z"
+        fill="url(#ftAuthArea)"
+      />
+      <path
+        d="M0,86 C40,82 65,70 105,74 C145,78 175,54 215,58 C255,62 285,38 330,40 C370,42 395,22 420,16"
+        fill="none"
+        stroke="#166534"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 function Login() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -36,57 +66,92 @@ function Login() {
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card" style={{ maxWidth: '440px' }}>
-
-        <div className="auth-logo">
-          <div className="logo-icon">₹</div>
-          <div>
-            <h2>FinTrack</h2>
-            <span>Personal Finance</span>
-          </div>
+    <div className="editorial-auth-page">
+      <div className="editorial-auth-shell">
+        <div className="editorial-auth-brand">
+          <span className="editorial-brand-mark" aria-hidden="true">₹</span>
+          <span className="editorial-brand-name">FinTrack</span>
         </div>
 
-        <div className="auth-header">
-          <h1>Welcome Back</h1>
-          <p>Login to manage your personal finances.</p>
+        <div className="editorial-auth-grid">
+          <section className="editorial-auth-pitch">
+            <h1 className="editorial-auth-headline">
+              Know where your
+              <br />
+              money goes.
+            </h1>
+            <p className="editorial-auth-sub">
+              Track accounts, budgets, savings goals, and AI-guided insights in
+              one calm personal ledger.
+            </p>
+
+            <div className="editorial-auth-metric">
+              <span className="editorial-micro-label">NET BALANCE</span>
+              <div className="editorial-auth-amount">₹2,14,850</div>
+              <AuthPreviewChart />
+            </div>
+
+            <div className="editorial-auth-points">
+              <span>Double-entry ledger</span>
+              <span>·</span>
+              <span>Category budgets</span>
+              <span>·</span>
+              <span>AI advisor</span>
+            </div>
+          </section>
+
+          <section className="editorial-auth-form-col">
+            <div className="editorial-auth-form-wrap">
+              <h2>Welcome back</h2>
+              <p className="editorial-auth-form-sub">
+                Sign in to your personal finance workspace.
+              </p>
+
+              <form onSubmit={handleLogin} className="editorial-form">
+                <div className="editorial-field">
+                  <label htmlFor="login-email">Email address</label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className="editorial-field">
+                  <label htmlFor="login-password">Password</label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
+
+                {error && (
+                  <p role="alert" className="editorial-form-error">
+                    {error}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="editorial-primary-btn"
+                  disabled={loading}
+                >
+                  {loading ? 'Signing in...' : 'Sign in'}
+                </button>
+              </form>
+
+              <div className="editorial-auth-footer">
+                <span>New to FinTrack?</span>
+                <Link to="/signup">Create account</Link>
+              </div>
+            </div>
+          </section>
         </div>
-
-        <form onSubmit={handleLogin}>
-
-          <div className="auth-field">
-            <label>Email Address</label>
-            <input
-              type="email"
-              placeholder="Enter your email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-
-          <div className="auth-field">
-            <label>Password</label>
-            <input
-              type="password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-
-          {error && <p role="alert" style={{ color: '#ef4444', fontSize: '13px', margin: '4px 0 12px' }}>{error}</p>}
-
-          <button type="submit" className="auth-btn" disabled={loading}>
-            {loading ? 'Logging in...' : 'Login'}
-          </button>
-
-        </form>
-
-        <div className="auth-footer">
-          <span>Don't have an account?</span>
-          <Link to="/signup">Create Account</Link>
-        </div>
-
       </div>
     </div>
   )
